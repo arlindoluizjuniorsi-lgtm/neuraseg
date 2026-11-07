@@ -1,0 +1,112 @@
+<!DOCTYPE html>
+<html lang="pt-br">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>NeuraSeg — {{ dvr.nome }}</title>
+<style>
+  :root { --bg:#0f1115; --card:#1a1d24; --border:#2a2e38; --text:#e8e9ec; --text-dim:#9096a3;
+          --accent:#4f8cff; --ok:#3ecf8e; --off:#ff6868; --warn:#e0b84f; }
+  * { box-sizing: border-box; }
+  body { margin:0; font-family:-apple-system,"Segoe UI",Roboto,Arial,sans-serif; background:var(--bg); color:var(--text); }
+  header { padding:16px 24px; border-bottom:1px solid var(--border); display:flex; justify-content:space-between; align-items:center; }
+  header a { color:var(--text-dim); font-size:13px; text-decoration:none; }
+  .conteudo { padding:20px 24px; max-width:1000px; margin:0 auto; }
+  .resumo { background:var(--card); border:1px solid var(--border); border-radius:12px; padding:16px; margin-bottom:20px;
+            display:flex; flex-wrap:wrap; gap:24px; align-items:center; }
+  .resumo b { display:block; font-size:13px; color:var(--text-dim); margin-bottom:2px; font-weight:400; }
+  .status-linha { display:flex; align-items:center; gap:8px; }
+  .bolinha { width:9px; height:9px; border-radius:50%; background:var(--text-dim); }
+  .bolinha.ok { background:var(--ok); } .bolinha.off { background:var(--off); }
+  .btn-reboot { margin-left:auto; background:none; border:1px solid var(--warn); color:var(--warn);
+                padding:8px 14px; border-radius:8px; font-size:13px; cursor:pointer; }
+  h3 { font-size:14px; color:var(--text-dim); margin:24px 0 10px; text-transform:uppercase; letter-spacing:.04em; }
+  .canais { display:grid; grid-template-columns:repeat(auto-fill,minmax(220px,1fr)); gap:14px; }
+  .canal { background:var(--card); border:1px solid var(--border); border-radius:10px; overflow:hidden; }
+  .canal img { width:100%; aspect-ratio:16/9; object-fit:cover; background:#000; display:block; cursor:pointer; }
+  .canal .legenda { padding:8px 10px; font-size:13px; display:flex; justify-content:space-between; align-items:center; }
+  .canal .legenda a { color:var(--accent); font-size:12px; text-decoration:none; }
+  table { width:100%; border-collapse:collapse; font-size:13px; }
+  th, td { text-align:left; padding:7px 8px; border-bottom:1px solid var(--border); color:var(--text-dim); }
+  th { color:var(--text); }
+  .discos { font-size:13px; color:var(--text-dim); }
+</style>
+</head>
+<body>
+<header>
+  <strong>🎥 NeuraSeg</strong>
+  <a href="{{ url_for('dashboard') }}">← Voltar</a>
+</header>
+<div class="conteudo">
+  <div class="resumo">
+    <div>
+      <b>DVR</b>
+      {{ dvr.nome }} ({{ dvr.cliente }})
+    </div>
+    <div>
+      <b>Endereço</b>
+      {{ dvr.host }}:{{ dvr.porta_http }}
+    </div>
+    <div class="status-linha" id="status-dvr">
+      <span class="bolinha"></span>
+      <span id="status-texto">Checando...</span>
+    </div>
+    <button class="btn-reboot" onclick="reiniciarDvr()">Reiniciar DVR</button>
+  </div>
+
+  <h3>Canais</h3>
+  <div class="canais">
+    {% for i in range(1, dvr.canais + 1) %}
+    <div class="canal">
+      <img src="{{ url_for('snapshot', dvr_id=dvr.id, canal=i) }}?_={{ range(1,99999) | random }}"
+           onclick="window.location.href='{{ url_for('live_canal', dvr_id=dvr.id, canal=i) }}'"
+           onerror="this.src='data:image/svg+xml;utf8,<svg xmlns=%22http://www.w3.org/2000/svg%22 width=%2216%22 height=%229%22></svg>'; this.style.opacity=0.3;">
+      <div class="legenda">
+        <span>Canal {{ i }}</span>
+        <a href="{{ url_for('live_canal', dvr_id=dvr.id, canal=i) }}">Ao vivo →</a>
+      </div>
+    </div>
+    {% endfor %}
+  </div>
+
+  <h3>Armazenamento (HD)</h3>
+  <div class="discos" id="discos">Carregando...</div>
+
+  <h3>Últimos eventos</h3>
+  <table>
+    <tr><th>Data</th><th>Tipo</th><th>Detalhe</th></tr>
+    {% for ev in eventos %}
+    <tr><td>{{ ev.criado_em[:19] }}</td><td>{{ ev.tipo }}</td><td>{{ ev.detalhe }}</td></tr>
+    {% endfor %}
+    {% if not eventos %}<tr><td colspan="3">Nenhum evento registrado ainda.</td></tr>{% endif %}
+  </table>
+</div>
+
+<script>
+var dvrId = {{ dvr.id }};
+
+fetch('/api/dvrs/' + dvrId + '/status').then(r => r.json()).then(d => {
+  document.querySelector('#status-dvr .bolinha').classList.add(d.online ? 'ok' : 'off');
+  document.getElementById('status-texto').textContent = d.online
+    ? 'Online — ' + d.detalhe + (d.hora_dvr ? ' — relógio: ' + d.hora_dvr : '')
+    : 'Offline — ' + d.detalhe;
+});
+
+fetch('/api/dvrs/' + dvrId + '/storage').then(r => r.json()).then(d => {
+  var el = document.getElementById('discos');
+  if (d.erro) { el.textContent = 'Não foi possível ler (' + d.erro + ')'; return; }
+  if (!d.discos || !d.discos.length) { el.textContent = 'Nenhuma informação de disco retornada pelo DVR.'; return; }
+  el.innerHTML = d.discos.map(function (disco) {
+    return '<div>Disco: ' + (disco.State || '?') + ' — ' + (disco.Capacity || '?') + ' total, ' + (disco.UsedBytes || '?') + ' usado</div>';
+  }).join('');
+});
+
+function reiniciarDvr() {
+  if (!confirm('Tem certeza que quer reiniciar este DVR? As gravações ficam paradas até ele voltar.')) return;
+  fetch('/dvrs/' + dvrId + '/reboot', { method: 'POST' })
+    .then(r => r.json())
+    .then(d => alert(d.ok ? 'Reinicialização enviada.' : 'Falhou: ' + d.erro));
+}
+</script>
+</body>
+</html>

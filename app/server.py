@@ -1,0 +1,341 @@
+import logging
+import os
+import secrets
+import sqlite3
+import sys
+from datetime import datetime
+from functools import wraps
+from pathlib import Path
+
+import requests
+from dotenv import load_dotenv
+from flask import Flask, Response, jsonify, redirect, render_template, request, session, stream_with_context, url_for
+
+BASE = Path(__file__).resolve().parent.parent
+load_dotenv(BASE / ".env")
+
+from crypto import cifrar, decifrar  # noqa: E402  (precisa do .env carregado antes)
+from dahua import DahuaClient, DahuaError  # noqa: E402
+import mediamtx  # noqa: E402
+
+DB_PATH = BASE / "data" / "neuraseg.db"
+
+logging.basicConfig(level=logging.INFO, stream=sys.stdout, format="%(asctime)s %(message)s")
+log = logging.getLogger("neuraseg")
+
+app = Flask(__name__)
+app.secret_key = os.environ.get("NEURASEG_SECRET_KEY") or secrets.token_hex(32)
+
+NEURASEG_USER = os.environ.get("NEURASEG_USER", "admin")
+NEURASEG_PASS = os.environ.get("NEURASEG_PASS", "")
+
+
+@app.before_request
+def _log_requisicao():
+    log.info("IN  %s %s de %s", request.method, request.full_path, request.headers.get("X-Forwarded-For", request.remote_addr))
+
+
+# ---------------------------------------------------------------- banco ----
+
+def get_conn():
+    conn = sqlite3.connect(DB_PATH)
+    conn.row_factory = sqlite3.Row
+    return conn
+
+
+def init_db():
+    conn = get_conn()
+    conn.execute(
+        """CREATE TABLE IF NOT EXISTS dvrs (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            nome TEXT NOT NULL,
+            cliente TEXT NOT NULL,
+            host TEXT NOT NULL,
+            porta_http INTEGER NOT NULL DEFAULT 80,
+            porta_rtsp INTEGER NOT NULL DEFAULT 554,
+            usuario TEXT NOT NULL,
+            senha_cifrada TEXT NOT NULL,
+            canais INTEGER NOT NULL DEFAULT 4,
+            ativo INTEGER NOT NULL DEFAULT 1,
+            criado_em TEXT NOT NULL
+        )"""
+    )
+    conn.execute(
+        """CREATE TABLE IF NOT EXISTS eventos (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            dvr_id INTEGER NOT NULL,
+            tipo TEXT NOT NULL,
+            detalhe TEXT,
+            criado_em TEXT NOT NULL
+        )"""
+    )
+    conn.commit()
+    conn.close()
+
+
+def registrar_evento(dvr_id: int, tipo: str, detalhe: str = ""):
+    conn = get_conn()
+    conn.execute(
+        "INSERT INTO eventos (dvr_id, tipo, detalhe, criado_em) VALUES (?, ?, ?, ?)",
+        (dvr_id, tipo, detalhe, datetime.now().isoformat()),
+    )
+    conn.commit()
+    conn.close()
+
+
+def dvr_para_cliente(row: sqlite3.Row) -> DahuaClient:
+    return DahuaClient(
+        host=row["host"],
+        porta_http=row["porta_http"],
+        porta_rtsp=row["porta_rtsp"],
+        usuario=row["usuario"],
+        senha=decifrar(row["senha_cifrada"]),
+    )
+
+
+# ----------------------------------------------------------------- login ----
+
+def login_required(view):
+    @wraps(view)
+    def wrapped(*args, **kwargs):
+        if session.get("autenticado"):
+            return view(*args, **kwargs)
+        return redirect(url_for("login", proximo=request.path))
+
+    return wrapped
+
+
+@app.route("/login", methods=["GET", "POST"])
+def login():
+    erro = None
+    if request.method == "POST":
+        if request.form.get("usuario") == NEURASEG_USER and request.form.get("senha") == NEURASEG_PASS and NEURASEG_PASS:
+            session["autenticado"] = True
+            return redirect(request.args.get("proximo") or url_for("dashboard"))
+        erro = "Usuário ou senha incorretos."
+    return render_template("login.html", erro=erro)
+
+
+@app.route("/logout")
+def logout():
+    session.clear()
+    return redirect(url_for("login"))
+
+
+# ------------------------------------------------------------- dashboard ----
+
+@app.route("/")
+@login_required
+def dashboard():
+    conn = get_conn()
+    dvrs = conn.execute("SELECT * FROM dvrs ORDER BY cliente, nome").fetchall()
+    conn.close()
+    return render_template("dashboard.html", dvrs=dvrs)
+
+
+@app.route("/dvrs/novo", methods=["GET", "POST"])
+@login_required
+def dvr_novo():
+    if request.method == "POST":
+        conn = get_conn()
+        conn.execute(
+            """INSERT INTO dvrs (nome, cliente, host, porta_http, porta_rtsp, usuario, senha_cifrada, canais, ativo, criado_em)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, ?)""",
+            (
+                request.form["nome"].strip(),
+                request.form["cliente"].strip(),
+                request.form["host"].strip(),
+                int(request.form.get("porta_http") or 80),
+                int(request.form.get("porta_rtsp") or 554),
+                request.form["usuario"].strip(),
+                cifrar(request.form["senha"]),
+                int(request.form.get("canais") or 4),
+                datetime.now().isoformat(),
+            ),
+        )
+        conn.commit()
+        conn.close()
+        return redirect(url_for("dashboard"))
+    return render_template("dvr_form.html", dvr=None)
+
+
+@app.route("/dvrs/<int:dvr_id>/editar", methods=["GET", "POST"])
+@login_required
+def dvr_editar(dvr_id):
+    conn = get_conn()
+    dvr = conn.execute("SELECT * FROM dvrs WHERE id = ?", (dvr_id,)).fetchone()
+    if not dvr:
+        conn.close()
+        return "DVR não encontrado", 404
+    if request.method == "POST":
+        nova_senha = request.form.get("senha", "").strip()
+        senha_cifrada = cifrar(nova_senha) if nova_senha else dvr["senha_cifrada"]
+        conn.execute(
+            """UPDATE dvrs SET nome=?, cliente=?, host=?, porta_http=?, porta_rtsp=?, usuario=?,
+               senha_cifrada=?, canais=?, ativo=? WHERE id=?""",
+            (
+                request.form["nome"].strip(),
+                request.form["cliente"].strip(),
+                request.form["host"].strip(),
+                int(request.form.get("porta_http") or 80),
+                int(request.form.get("porta_rtsp") or 554),
+                request.form["usuario"].strip(),
+                senha_cifrada,
+                int(request.form.get("canais") or 4),
+                1 if request.form.get("ativo") else 0,
+                dvr_id,
+            ),
+        )
+        conn.commit()
+        conn.close()
+        return redirect(url_for("dashboard"))
+    conn.close()
+    return render_template("dvr_form.html", dvr=dvr)
+
+
+@app.route("/dvrs/<int:dvr_id>/excluir", methods=["POST"])
+@login_required
+def dvr_excluir(dvr_id):
+    conn = get_conn()
+    conn.execute("DELETE FROM dvrs WHERE id = ?", (dvr_id,))
+    conn.execute("DELETE FROM eventos WHERE dvr_id = ?", (dvr_id,))
+    conn.commit()
+    conn.close()
+    return redirect(url_for("dashboard"))
+
+
+@app.route("/dvrs/<int:dvr_id>")
+@login_required
+def dvr_detalhe(dvr_id):
+    conn = get_conn()
+    dvr = conn.execute("SELECT * FROM dvrs WHERE id = ?", (dvr_id,)).fetchone()
+    eventos = conn.execute(
+        "SELECT * FROM eventos WHERE dvr_id = ? ORDER BY id DESC LIMIT 20", (dvr_id,)
+    ).fetchall()
+    conn.close()
+    if not dvr:
+        return "DVR não encontrado", 404
+    return render_template("dvr_detail.html", dvr=dvr, eventos=eventos)
+
+
+# ------------------------------------------------------------------ api -----
+
+@app.route("/api/dvrs/<int:dvr_id>/status")
+@login_required
+def api_status(dvr_id):
+    conn = get_conn()
+    dvr = conn.execute("SELECT * FROM dvrs WHERE id = ?", (dvr_id,)).fetchone()
+    conn.close()
+    if not dvr:
+        return jsonify({"erro": "não encontrado"}), 404
+    cliente = dvr_para_cliente(dvr)
+    online, detalhe = cliente.checar_online()
+    resultado = {"online": online, "detalhe": detalhe}
+    if online:
+        try:
+            resultado["hora_dvr"] = cliente.hora_atual()
+        except DahuaError:
+            pass
+    return jsonify(resultado)
+
+
+@app.route("/api/dvrs/<int:dvr_id>/storage")
+@login_required
+def api_storage(dvr_id):
+    conn = get_conn()
+    dvr = conn.execute("SELECT * FROM dvrs WHERE id = ?", (dvr_id,)).fetchone()
+    conn.close()
+    if not dvr:
+        return jsonify({"erro": "não encontrado"}), 404
+    cliente = dvr_para_cliente(dvr)
+    try:
+        return jsonify({"discos": cliente.status_storage()})
+    except DahuaError as exc:
+        return jsonify({"erro": str(exc)}), 502
+
+
+@app.route("/dvrs/<int:dvr_id>/snapshot")
+@login_required
+def snapshot(dvr_id):
+    canal = int(request.args.get("canal", 1))
+    conn = get_conn()
+    dvr = conn.execute("SELECT * FROM dvrs WHERE id = ?", (dvr_id,)).fetchone()
+    conn.close()
+    if not dvr:
+        return "DVR não encontrado", 404
+    cliente = dvr_para_cliente(dvr)
+    try:
+        imagem = cliente.snapshot(canal)
+    except DahuaError as exc:
+        log.warning("snapshot falhou pro DVR %s canal %s: %s", dvr_id, canal, exc)
+        return "Não foi possível capturar a imagem agora", 502
+    return Response(imagem, content_type="image/jpeg")
+
+
+@app.route("/dvrs/<int:dvr_id>/reboot", methods=["POST"])
+@login_required
+def reboot(dvr_id):
+    conn = get_conn()
+    dvr = conn.execute("SELECT * FROM dvrs WHERE id = ?", (dvr_id,)).fetchone()
+    conn.close()
+    if not dvr:
+        return jsonify({"erro": "não encontrado"}), 404
+    cliente = dvr_para_cliente(dvr)
+    try:
+        cliente.reboot()
+    except DahuaError as exc:
+        registrar_evento(dvr_id, "reboot_falhou", str(exc))
+        return jsonify({"ok": False, "erro": str(exc)}), 502
+    registrar_evento(dvr_id, "reboot", f"Disparado por {session.get('autenticado') and NEURASEG_USER}")
+    return jsonify({"ok": True})
+
+
+# -------------------------------------------------------------- live view ---
+
+@app.route("/dvrs/<int:dvr_id>/live/<int:canal>")
+@login_required
+def live_canal(dvr_id, canal):
+    """Registra (ou reaproveita) o path no MediaMTX pra esse canal e devolve
+    o HTML do player, que vai buscar o HLS via /live-hls/<nome>/... (mesma
+    origem, sem precisar expor o MediaMTX direto)."""
+    conn = get_conn()
+    dvr = conn.execute("SELECT * FROM dvrs WHERE id = ?", (dvr_id,)).fetchone()
+    conn.close()
+    if not dvr:
+        return "DVR não encontrado", 404
+    cliente = dvr_para_cliente(dvr)
+    nome_path = f"dvr{dvr_id}ch{canal}"
+    try:
+        mediamtx.garantir_path(nome_path, cliente.url_rtsp(canal))
+    except mediamtx.MediaMtxError as exc:
+        return f"Não foi possível preparar o live view: {exc}", 502
+    return render_template("live.html", dvr=dvr, canal=canal, path_hls=f"/live-hls/{nome_path}/index.m3u8")
+
+
+@app.route("/live-hls/<path:subpath>")
+@login_required
+def live_hls_proxy(subpath):
+    """Proxy pros arquivos HLS (playlist .m3u8 + segmentos .ts) que o
+    MediaMTX gera localmente -- assim o navegador só fala com o NeuraSeg,
+    sem precisar expor a porta do MediaMTX pra fora."""
+    url = f"{mediamtx.HLS_BASE_URL}/{subpath}"
+    try:
+        resp = requests.get(url, timeout=10, stream=True)
+    except requests.RequestException as exc:
+        return f"Live view indisponível: {exc}", 502
+    if resp.status_code >= 400:
+        return resp.text, resp.status_code
+
+    def gerar():
+        for chunk in resp.raw.stream(65536, decode_content=True):
+            if chunk:
+                yield chunk
+
+    content_type = "application/vnd.apple.mpegurl" if subpath.endswith(".m3u8") else resp.headers.get("Content-Type", "video/mp2t")
+    return Response(stream_with_context(gerar()), content_type=content_type)
+
+
+init_db()
+
+if __name__ == "__main__":
+    app.run(host="127.0.0.1", port=8100, debug=True)
