@@ -347,12 +347,36 @@ def live_canal(dvr_id, canal):
 def live_hls_proxy(subpath):
     """Proxy pros arquivos HLS (playlist .m3u8 + segmentos .ts) que o
     MediaMTX gera localmente -- assim o navegador só fala com o NeuraSeg,
-    sem precisar expor a porta do MediaMTX pra fora."""
+    sem precisar expor a porta do MediaMTX pra fora.
+
+    O MediaMTX usa um cookie (com um redirect de "cookieCheck") pra manter
+    a sessão do HLS entre os vários pedidos (playlist -> sub-playlist ->
+    segmentos). Pra isso funcionar, o proxy precisa repassar o cookie que
+    o navegador manda, e devolver pro navegador o cookie que o MediaMTX
+    define -- e deixar o PRÓPRIO navegador seguir os redirects (não
+    resolver por baixo dos panos aqui), senão o cookie novo se perde no
+    meio do caminho."""
     url = f"{mediamtx.HLS_BASE_URL}/{subpath}"
+    if request.query_string:
+        url += "?" + request.query_string.decode()
+    cabecalhos = {}
+    if request.headers.get("Cookie"):
+        cabecalhos["Cookie"] = request.headers["Cookie"]
     try:
-        resp = requests.get(url, timeout=10, stream=True)
+        resp = requests.get(url, headers=cabecalhos, timeout=10, stream=True, allow_redirects=False)
     except requests.RequestException as exc:
         return f"Live view indisponível: {exc}", 502
+
+    if resp.status_code in (301, 302, 303, 307, 308):
+        destino = resp.headers.get("Location", "")
+        # Location vem como path local do MediaMTX (ex: /dvr2ch1/index.m3u8?cookieCheck=1)
+        # -- redireciona o navegador de volta pro NOSSO proxy, mesmo path.
+        destino_proxiado = "/live-hls" + destino if destino.startswith("/") else destino
+        resposta = redirect(destino_proxiado, code=resp.status_code)
+        if resp.headers.get("Set-Cookie"):
+            resposta.headers["Set-Cookie"] = resp.headers["Set-Cookie"]
+        return resposta
+
     if resp.status_code >= 400:
         return resp.text, resp.status_code
 
@@ -362,7 +386,10 @@ def live_hls_proxy(subpath):
                 yield chunk
 
     content_type = "application/vnd.apple.mpegurl" if subpath.endswith(".m3u8") else resp.headers.get("Content-Type", "video/mp2t")
-    return Response(stream_with_context(gerar()), content_type=content_type)
+    resposta = Response(stream_with_context(gerar()), content_type=content_type)
+    if resp.headers.get("Set-Cookie"):
+        resposta.headers["Set-Cookie"] = resp.headers["Set-Cookie"]
+    return resposta
 
 
 init_db()
