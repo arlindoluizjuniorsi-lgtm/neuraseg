@@ -1,69 +1,55 @@
-<!DOCTYPE html>
-<html lang="pt-br">
-<head>
-<meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>NeuraSeg — DVRs</title>
-<style>
-  :root { --bg:#0f1115; --card:#1a1d24; --border:#2a2e38; --text:#e8e9ec; --text-dim:#9096a3;
-          --accent:#4f8cff; --ok:#3ecf8e; --off:#ff6868; --warn:#e0b84f; }
-  * { box-sizing: border-box; }
-  body { margin:0; font-family:-apple-system,"Segoe UI",Roboto,Arial,sans-serif; background:var(--bg); color:var(--text); }
-  header { display:flex; align-items:center; justify-content:space-between; padding:16px 24px;
-           border-bottom:1px solid var(--border); }
-  header h1 { font-size:18px; margin:0; }
-  header a.sair { color:var(--text-dim); font-size:13px; text-decoration:none; }
-  .topo-acoes { display:flex; gap:10px; align-items:center; }
-  .btn { background:var(--accent); color:#fff; border:none; padding:9px 16px; border-radius:8px;
-         font-size:13px; font-weight:600; text-decoration:none; cursor:pointer; display:inline-block; }
-  .grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(280px,1fr)); gap:16px; padding:20px 24px; }
-  .card { background:var(--card); border:1px solid var(--border); border-radius:12px; padding:16px; }
-  .card h2 { font-size:15px; margin:0 0 2px; }
-  .card .cliente { color:var(--text-dim); font-size:12px; margin-bottom:10px; }
-  .status-linha { display:flex; align-items:center; gap:8px; font-size:13px; margin-bottom:10px; }
-  .bolinha { width:9px; height:9px; border-radius:50%; background:var(--text-dim); flex-shrink:0; }
-  .bolinha.ok { background:var(--ok); } .bolinha.off { background:var(--off); }
-  .detalhe-status { color:var(--text-dim); font-size:12px; }
-  .inativo { opacity:.5; }
-  .card-acoes { display:flex; gap:8px; margin-top:10px; flex-wrap:wrap; }
-  .card-acoes a, .card-acoes button { font-size:12px; padding:6px 10px; border-radius:6px; border:1px solid var(--border);
-         background:#12141a; color:var(--text); text-decoration:none; cursor:pointer; }
-  .vazio { color:var(--text-dim); padding:40px 24px; text-align:center; }
-</style>
-</head>
-<body>
-<header>
-  <h1>🎥 NeuraSeg</h1>
-  <div class="topo-acoes">
-    <a class="btn" href="{{ url_for('dvr_novo') }}">+ Novo DVR</a>
-    <a class="sair" href="{{ url_for('logout') }}">Sair</a>
-  </div>
-</header>
+{% extends "base.html" %}
+{% block titulo %}Dispositivos{% endblock %}
+{% block subtitulo %}<div class="sub">{{ dvrs|length }} cadastrado(s)</div>{% endblock %}
+{% block topbar_acoes %}
+  <a class="btn" href="{{ url_for('dvr_novo') }}">＋ Novo dispositivo</a>
+{% endblock %}
 
+{% block content %}
 {% if not dvrs %}
-<div class="vazio">Nenhum DVR cadastrado ainda. Clique em "+ Novo DVR" pra começar.</div>
+<div class="vazio">Nenhum dispositivo cadastrado ainda. Clique em "Novo dispositivo" pra começar.</div>
 {% endif %}
 
-<div class="grid">
+<div class="grid-dvrs">
   {% for dvr in dvrs %}
-  <div class="card {{ 'inativo' if not dvr.ativo }}">
-    <h2>{{ dvr.nome }}</h2>
-    <div class="cliente">{{ dvr.cliente }} — {{ dvr.host }}:{{ dvr.porta_http }}</div>
+  <div class="card dvr-card {{ 'inativo' if not dvr.ativo }}">
+    <div class="dvr-card-topo">
+      <div>
+        <h3>{{ dvr.nome }}</h3>
+        <div class="dvr-card-cliente">{{ dvr.cliente }}</div>
+      </div>
+      <span class="badge badge-neutro" id="badge-{{ dvr.id }}">checando</span>
+    </div>
+    <div class="dvr-card-endereco">{{ dvr.host }}:{{ dvr.porta_http }}{% if dvr.bridge_host %} <span title="Acessado via ponte VPN">via VPN</span>{% endif %}</div>
     <div class="status-linha" id="status-{{ dvr.id }}">
       <span class="bolinha"></span>
       <span class="detalhe-status">Checando...</span>
     </div>
-    <div class="card-acoes">
-      <a href="{{ url_for('dvr_detalhe', dvr_id=dvr.id) }}">Ver canais</a>
-      <a href="{{ url_for('dvr_editar', dvr_id=dvr.id) }}">Editar</a>
+    <div class="dvr-card-acoes">
+      <a class="btn-secundario" href="{{ url_for('dvr_detalhe', dvr_id=dvr.id) }}">Ver canais</a>
+      <a class="btn-secundario" href="{{ url_for('gravacoes', dvr_id=dvr.id) }}">Gravações</a>
+      <a class="btn-secundario" href="{{ url_for('dvr_editar', dvr_id=dvr.id) }}">Editar</a>
     </div>
   </div>
   {% endfor %}
 </div>
 
+<style>
+  .grid-dvrs { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 16px; }
+  .dvr-card { display: flex; flex-direction: column; gap: 10px; }
+  .dvr-card-topo { display: flex; justify-content: space-between; align-items: start; gap: 10px; }
+  .dvr-card h3 { margin: 0; font-size: 15px; }
+  .dvr-card-cliente { font-size: 12px; color: var(--text-dim); margin-top: 2px; }
+  .dvr-card-endereco { font-size: 12px; color: var(--text-dim2); font-family: ui-monospace, monospace; }
+  .status-linha { display: flex; align-items: center; gap: 7px; font-size: 12.5px; color: var(--text-dim); }
+  .dvr-card-acoes { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 4px; }
+  .dvr-card.inativo { opacity: .5; }
+</style>
+
 <script>
 document.querySelectorAll('[id^="status-"]').forEach(function (el) {
   var dvrId = el.id.split('-')[1];
+  var badge = document.getElementById('badge-' + dvrId);
   fetch('/api/dvrs/' + dvrId + '/status')
     .then(function (r) { return r.json(); })
     .then(function (d) {
@@ -71,16 +57,20 @@ document.querySelectorAll('[id^="status-"]').forEach(function (el) {
       var texto = el.querySelector('.detalhe-status');
       if (d.online) {
         bolinha.classList.add('ok');
-        texto.textContent = 'Online — ' + d.detalhe;
+        texto.textContent = d.detalhe;
+        badge.textContent = 'online';
+        badge.className = 'badge badge-ok';
       } else {
         bolinha.classList.add('off');
-        texto.textContent = 'Offline';
+        texto.textContent = 'offline';
+        badge.textContent = 'offline';
+        badge.className = 'badge badge-off';
       }
     })
     .catch(function () {
-      el.querySelector('.detalhe-status').textContent = 'Erro ao checar';
+      el.querySelector('.detalhe-status').textContent = 'erro ao checar';
+      badge.textContent = 'erro';
     });
 });
 </script>
-</body>
-</html>
+{% endblock %}

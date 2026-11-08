@@ -3,6 +3,8 @@ import os
 import secrets
 import sqlite3
 import sys
+import threading
+import time
 from datetime import datetime
 from functools import wraps
 from pathlib import Path
@@ -76,6 +78,16 @@ def init_db():
             criado_em TEXT NOT NULL
         )"""
     )
+    conn.execute(
+        """CREATE TABLE IF NOT EXISTS eventos_alarme (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            dvr_id INTEGER NOT NULL,
+            codigo TEXT NOT NULL,
+            acao TEXT,
+            indice TEXT,
+            criado_em TEXT NOT NULL
+        )"""
+    )
     conn.commit()
     conn.close()
 
@@ -105,6 +117,60 @@ def dvr_para_cliente(row: sqlite3.Row) -> DahuaClient:
         usuario=row["usuario"],
         senha=decifrar(row["senha_cifrada"]),
     )
+
+
+# ------------------------------------------------------- eventos/alarmes ---
+# Cada DVR ativo ganha uma thread que fica conectada ouvindo os eventos
+# que ELE MESMO detecta (movimento, perda de vídeo, HD cheio, IVS, facial,
+# placa -- o que o hardware suportar). O NeuraSeg não roda nenhuma análise
+# de vídeo por conta própria, só recebe e guarda o que o dispositivo
+# avisa -- por isso é uma funcionalidade barata de manter rodando.
+
+_threads_eventos: dict[int, threading.Thread] = {}
+_threads_eventos_lock = threading.Lock()
+
+
+def _monitorar_eventos(dvr_id: int):
+    while True:
+        conn = get_conn()
+        dvr = conn.execute("SELECT * FROM dvrs WHERE id = ? AND ativo = 1", (dvr_id,)).fetchone()
+        conn.close()
+        if not dvr:
+            log.info("monitor de eventos do DVR %s encerrado (inativo/removido)", dvr_id)
+            return
+        cliente = dvr_para_cliente(dvr)
+        try:
+            for evento in cliente.eventos_stream():
+                conn = get_conn()
+                conn.execute(
+                    "INSERT INTO eventos_alarme (dvr_id, codigo, acao, indice, criado_em) VALUES (?, ?, ?, ?, ?)",
+                    (dvr_id, evento.get("Code", "?"), evento.get("action"), evento.get("index"), datetime.now().isoformat()),
+                )
+                conn.commit()
+                conn.close()
+        except DahuaError as exc:
+            log.warning("monitor de eventos do DVR %s caiu: %s -- reconectando em 15s", dvr_id, exc)
+        except Exception:
+            log.exception("erro inesperado no monitor de eventos do DVR %s -- reconectando em 15s", dvr_id)
+        time.sleep(15)
+
+
+def garantir_thread_eventos(dvr_id: int):
+    with _threads_eventos_lock:
+        t = _threads_eventos.get(dvr_id)
+        if t and t.is_alive():
+            return
+        t = threading.Thread(target=_monitorar_eventos, args=(dvr_id,), daemon=True, name=f"eventos-dvr{dvr_id}")
+        t.start()
+        _threads_eventos[dvr_id] = t
+
+
+def iniciar_monitoramento_eventos():
+    conn = get_conn()
+    dvrs = conn.execute("SELECT id FROM dvrs WHERE ativo = 1").fetchall()
+    conn.close()
+    for row in dvrs:
+        garantir_thread_eventos(row["id"])
 
 
 # ----------------------------------------------------------------- login ----
@@ -144,7 +210,7 @@ def dashboard():
     conn = get_conn()
     dvrs = conn.execute("SELECT * FROM dvrs ORDER BY cliente, nome").fetchall()
     conn.close()
-    return render_template("dashboard.html", dvrs=dvrs)
+    return render_template("dashboard.html", dvrs=dvrs, secao="dashboard")
 
 
 def _campo_bridge(nome):
@@ -176,10 +242,12 @@ def dvr_novo():
                 int(request.form["bridge_porta_rtsp"]) if _campo_bridge("bridge_porta_rtsp") else None,
             ),
         )
+        novo_id = conn.execute("SELECT last_insert_rowid() AS id").fetchone()["id"]
         conn.commit()
         conn.close()
+        garantir_thread_eventos(novo_id)
         return redirect(url_for("dashboard"))
-    return render_template("dvr_form.html", dvr=None)
+    return render_template("dvr_form.html", dvr=None, secao="novo")
 
 
 @app.route("/dvrs/<int:dvr_id>/editar", methods=["GET", "POST"])
@@ -214,6 +282,8 @@ def dvr_editar(dvr_id):
         )
         conn.commit()
         conn.close()
+        if request.form.get("ativo"):
+            garantir_thread_eventos(dvr_id)
         return redirect(url_for("dashboard"))
     conn.close()
     return render_template("dvr_form.html", dvr=dvr)
@@ -467,7 +537,39 @@ def live_hls_proxy(subpath):
     return resposta
 
 
+# ------------------------------------------------------------- eventos UI ---
+
+@app.route("/eventos")
+@login_required
+def eventos():
+    conn = get_conn()
+    linhas = conn.execute(
+        """SELECT ea.*, d.nome AS dvr_nome FROM eventos_alarme ea
+           JOIN dvrs d ON d.id = ea.dvr_id
+           ORDER BY ea.id DESC LIMIT 200"""
+    ).fetchall()
+    conn.close()
+    return render_template("eventos.html", eventos=linhas, secao="eventos")
+
+
+@app.route("/api/eventos")
+@login_required
+def api_eventos():
+    desde_id = int(request.args.get("desde_id", 0))
+    conn = get_conn()
+    linhas = conn.execute(
+        """SELECT ea.*, d.nome AS dvr_nome FROM eventos_alarme ea
+           JOIN dvrs d ON d.id = ea.dvr_id
+           WHERE ea.id > ?
+           ORDER BY ea.id DESC LIMIT 200""",
+        (desde_id,),
+    ).fetchall()
+    conn.close()
+    return jsonify([dict(r) for r in linhas])
+
+
 init_db()
+iniciar_monitoramento_eventos()
 
 if __name__ == "__main__":
     app.run(host="127.0.0.1", port=8100, debug=True)

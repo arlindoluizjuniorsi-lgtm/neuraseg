@@ -1,0 +1,155 @@
+<!DOCTYPE html>
+<html lang="pt-br">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>NeuraSeg{% if titulo %} — {{ titulo }}{% endif %}</title>
+<style>
+  :root {
+    --bg: #0b0d12;
+    --bg-elevado: #11141b;
+    --card: #161a23;
+    --card-hover: #1b2029;
+    --border: #262c38;
+    --text: #e8eaf0;
+    --text-dim: #8991a3;
+    --text-dim2: #5d6577;
+    --accent: #4f8cff;
+    --accent-dim: #2d4a8a;
+    --ok: #35d08f;
+    --off: #ff5c6c;
+    --warn: #f0b94f;
+    --radius: 10px;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; min-height: 100vh; display: flex;
+    font-family: -apple-system, "Segoe UI", Roboto, Arial, sans-serif;
+    background: var(--bg); color: var(--text); font-size: 14px;
+  }
+  a { color: inherit; }
+
+  /* ---- sidebar ---- */
+  .sidebar {
+    width: 230px; flex-shrink: 0; background: var(--bg-elevado);
+    border-right: 1px solid var(--border); display: flex; flex-direction: column;
+    position: sticky; top: 0; height: 100vh;
+  }
+  .marca {
+    padding: 20px 20px 16px; font-size: 17px; font-weight: 700;
+    display: flex; align-items: center; gap: 8px; letter-spacing: -0.02em;
+  }
+  .marca .ponto { color: var(--accent); }
+  nav.menu { flex: 1; padding: 8px 12px; display: flex; flex-direction: column; gap: 2px; }
+  nav.menu a {
+    display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: 8px;
+    text-decoration: none; color: var(--text-dim); font-size: 13.5px; font-weight: 500;
+  }
+  nav.menu a:hover { background: var(--card); color: var(--text); }
+  nav.menu a.ativo { background: var(--accent-dim); color: #fff; }
+  nav.menu .icone { width: 18px; text-align: center; opacity: .9; }
+  .sidebar-rodape { padding: 14px 20px; border-top: 1px solid var(--border); }
+  .sidebar-rodape a { font-size: 12.5px; color: var(--text-dim2); text-decoration: none; }
+  .sidebar-rodape a:hover { color: var(--text-dim); }
+
+  /* ---- área principal ---- */
+  .principal { flex: 1; min-width: 0; }
+  .topbar {
+    padding: 16px 28px; border-bottom: 1px solid var(--border); display: flex;
+    justify-content: space-between; align-items: center; background: var(--bg);
+    position: sticky; top: 0; z-index: 5;
+  }
+  .topbar h1 { font-size: 17px; margin: 0; font-weight: 600; }
+  .topbar .sub { font-size: 12.5px; color: var(--text-dim); margin-top: 2px; }
+  .conteudo { padding: 24px 28px; max-width: 1200px; }
+
+  /* ---- componentes reutilizáveis ---- */
+  .btn {
+    background: var(--accent); color: #fff; border: none; padding: 9px 16px; border-radius: 8px;
+    font-size: 13px; font-weight: 600; text-decoration: none; cursor: pointer; display: inline-flex;
+    align-items: center; gap: 6px;
+  }
+  .btn:hover { background: #3f78e0; }
+  .btn-secundario {
+    background: var(--card); border: 1px solid var(--border); color: var(--text);
+    padding: 9px 16px; border-radius: 8px; font-size: 13px; font-weight: 500; text-decoration: none;
+    cursor: pointer; display: inline-flex; align-items: center; gap: 6px;
+  }
+  .btn-secundario:hover { background: var(--card-hover); }
+  .btn-perigo { border-color: var(--off); color: var(--off); }
+
+  .card {
+    background: var(--card); border: 1px solid var(--border); border-radius: var(--radius); padding: 18px;
+  }
+
+  .badge {
+    display: inline-flex; align-items: center; gap: 5px; font-size: 11.5px; font-weight: 600;
+    padding: 3px 9px; border-radius: 99px; text-transform: uppercase; letter-spacing: .03em;
+  }
+  .badge-ok { background: rgba(53,208,143,.15); color: var(--ok); }
+  .badge-off { background: rgba(255,92,108,.15); color: var(--off); }
+  .badge-warn { background: rgba(240,185,79,.15); color: var(--warn); }
+  .badge-neutro { background: rgba(137,145,163,.15); color: var(--text-dim); }
+
+  .bolinha { width: 8px; height: 8px; border-radius: 50%; background: var(--text-dim2); flex-shrink: 0; }
+  .bolinha.ok { background: var(--ok); box-shadow: 0 0 8px rgba(53,208,143,.5); }
+  .bolinha.off { background: var(--off); }
+
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th, td { text-align: left; padding: 10px 10px; border-bottom: 1px solid var(--border); }
+  th { color: var(--text-dim); font-weight: 500; font-size: 12px; text-transform: uppercase; letter-spacing: .03em; }
+
+  label { display: block; font-size: 12.5px; color: var(--text-dim); margin: 14px 0 5px; font-weight: 500; }
+  input, select {
+    width: 100%; background: var(--bg-elevado); border: 1px solid var(--border); color: var(--text);
+    padding: 10px 12px; border-radius: 8px; font-size: 13.5px; font-family: inherit;
+  }
+  input:focus, select:focus { outline: none; border-color: var(--accent); }
+
+  .alerta { padding: 10px 14px; border-radius: 8px; font-size: 13px; margin-bottom: 16px; }
+  .alerta-erro { background: rgba(255,92,108,.1); border: 1px solid rgba(255,92,108,.3); color: #ffb0b8; }
+  .alerta-aviso { background: rgba(240,185,79,.1); border: 1px solid rgba(240,185,79,.3); color: #f5d394; }
+  .vazio { color: var(--text-dim2); padding: 40px 0; text-align: center; font-size: 13.5px; }
+
+  @media (max-width: 760px) {
+    body { flex-direction: column; }
+    .sidebar { width: 100%; height: auto; position: relative; flex-direction: row; align-items: center; }
+    nav.menu { flex-direction: row; overflow-x: auto; }
+    .sidebar-rodape { display: none; }
+  }
+</style>
+{% block head_extra %}{% endblock %}
+</head>
+<body>
+  <aside class="sidebar">
+    <div class="marca">🎥 NeuraSeg<span class="ponto">.</span></div>
+    <nav class="menu">
+      <a href="{{ url_for('dashboard') }}" class="{{ 'ativo' if secao == 'dashboard' }}">
+        <span class="icone">▦</span> Dispositivos
+      </a>
+      <a href="{{ url_for('eventos') }}" class="{{ 'ativo' if secao == 'eventos' }}">
+        <span class="icone">⚠</span> Eventos
+      </a>
+      <a href="{{ url_for('dvr_novo') }}" class="{{ 'ativo' if secao == 'novo' }}">
+        <span class="icone">＋</span> Novo dispositivo
+      </a>
+    </nav>
+    <div class="sidebar-rodape">
+      <a href="{{ url_for('logout') }}">Sair</a>
+    </div>
+  </aside>
+  <div class="principal">
+    <div class="topbar">
+      <div>
+        <h1>{% block titulo %}{% endblock %}</h1>
+        {% block subtitulo %}{% endblock %}
+      </div>
+      <div class="topbar-acoes">{% block topbar_acoes %}{% endblock %}</div>
+    </div>
+    <div class="conteudo">
+      {% block content %}{% endblock %}
+    </div>
+  </div>
+{% block scripts %}{% endblock %}
+</body>
+</html>

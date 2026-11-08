@@ -1,0 +1,54 @@
+{% extends "base.html" %}
+{% block titulo %}Eventos{% endblock %}
+{% block subtitulo %}<div class="sub">Movimento, perda de vídeo, HD cheio e outros alarmes detectados pelos próprios dispositivos</div>{% endblock %}
+
+{% block content %}
+<div class="card" style="padding:0;" id="tabela-wrap">
+  <table id="tabela-eventos">
+    <tr><th>Quando</th><th>Dispositivo</th><th>Evento</th><th>Ação</th><th>Canal</th></tr>
+    {% for ev in eventos %}
+    <tr>
+      <td>{{ ev.criado_em[:19].replace('T', ' ') }}</td>
+      <td>{{ ev.dvr_nome }}</td>
+      <td>{{ ev.codigo }}</td>
+      <td>{{ ev.acao or '-' }}</td>
+      <td>{{ ev.indice or '-' }}</td>
+    </tr>
+    {% endfor %}
+  </table>
+  {% if not eventos %}<div class="vazio">Nenhum evento registrado ainda. Assim que algum dispositivo detectar movimento, perda de vídeo ou outro alarme, aparece aqui automaticamente.</div>{% endif %}
+</div>
+
+<script>
+var ultimoId = {{ eventos[0].id if eventos else 0 }};
+
+function codigoLegivel(c) {
+  var mapa = {
+    'VideoMotion': 'Movimento detectado', 'VideoLoss': 'Perda de vídeo',
+    'VideoBlind': 'Câmera obstruída', 'DiskFull': 'HD cheio', 'DiskNotExist': 'Sem HD',
+    'StorageFailure': 'Falha no armazenamento', 'NTPAdjustTime': 'Hora ajustada (NTP)',
+  };
+  return mapa[c] || c;
+}
+
+function linhaHtml(ev) {
+  return '<tr><td>' + ev.criado_em.slice(0,19).replace('T',' ') + '</td><td>' + ev.dvr_nome + '</td>'
+       + '<td>' + codigoLegivel(ev.codigo) + '</td><td>' + (ev.acao || '-') + '</td><td>' + (ev.indice || '-') + '</td></tr>';
+}
+
+function atualizar() {
+  fetch('/api/eventos?desde_id=' + ultimoId)
+    .then(function (r) { return r.json(); })
+    .then(function (novos) {
+      if (!novos.length) return;
+      var tabela = document.getElementById('tabela-eventos');
+      novos.slice().reverse().forEach(function (ev) {
+        tabela.rows[0].insertAdjacentHTML('afterend', linhaHtml(ev));
+      });
+      ultimoId = novos[0].id;
+    });
+}
+
+setInterval(atualizar, 8000);
+</script>
+{% endblock %}

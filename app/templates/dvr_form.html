@@ -1,39 +1,10 @@
-<!DOCTYPE html>
-<html lang="pt-br">
-<head>
-<meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>NeuraSeg — {{ 'Editar' if dvr else 'Novo' }} DVR</title>
-<style>
-  :root { --bg:#0f1115; --card:#1a1d24; --border:#2a2e38; --text:#e8e9ec; --text-dim:#9096a3; --accent:#4f8cff; --off:#ff6868; }
-  * { box-sizing: border-box; }
-  body { margin:0; font-family:-apple-system,"Segoe UI",Roboto,Arial,sans-serif; background:var(--bg); color:var(--text); }
-  header { padding:16px 24px; border-bottom:1px solid var(--border); display:flex; justify-content:space-between; }
-  header a { color:var(--text-dim); font-size:13px; text-decoration:none; }
-  .box { max-width:480px; margin:24px auto; background:var(--card); border:1px solid var(--border);
-         border-radius:12px; padding:24px; }
-  label { display:block; font-size:13px; color:var(--text-dim); margin:14px 0 4px; }
-  input { width:100%; background:#0f1115; border:1px solid var(--border); color:var(--text);
-          padding:10px 12px; border-radius:8px; font-size:14px; }
-  .linha2 { display:grid; grid-template-columns:1fr 1fr; gap:12px; }
-  .checkbox { display:flex; align-items:center; gap:8px; margin-top:16px; }
-  .checkbox input { width:auto; }
-  button { margin-top:20px; background:var(--accent); border:none; color:#fff; padding:11px 20px;
-           border-radius:8px; font-size:14px; font-weight:600; cursor:pointer; }
-  .excluir { margin-top:10px; background:none; border:1px solid var(--off); color:var(--off);
-             padding:9px 16px; border-radius:8px; font-size:13px; cursor:pointer; }
-  .dica { font-size:12px; color:var(--text-dim); margin-top:4px; }
-</style>
-</head>
-<body>
-<header>
-  <strong>🎥 NeuraSeg</strong>
-  <a href="{{ url_for('dashboard') }}">← Voltar</a>
-</header>
-<div class="box">
-  <h2>{{ 'Editar DVR' if dvr else 'Novo DVR' }}</h2>
+{% extends "base.html" %}
+{% block titulo %}{{ 'Editar dispositivo' if dvr else 'Novo dispositivo' }}{% endblock %}
+
+{% block content %}
+<div class="card" style="max-width:560px;">
   <form method="POST">
-    <label>Nome do DVR</label>
+    <label>Nome do dispositivo</label>
     <input type="text" name="nome" value="{{ dvr.nome if dvr else '' }}" required>
 
     <label>Cliente</label>
@@ -53,18 +24,18 @@
       </div>
     </div>
 
-    <label>Usuário do DVR</label>
+    <label>Usuário do dispositivo</label>
     <input type="text" name="usuario" value="{{ dvr.usuario if dvr else '' }}" required>
 
-    <label>Senha do DVR {{ '(deixe em branco pra manter a atual)' if dvr else '' }}</label>
+    <label>Senha do dispositivo {{ '(deixe em branco pra manter a atual)' if dvr else '' }}</label>
     <input type="password" name="senha" {{ 'required' if not dvr else '' }}>
 
     <label>Número de canais</label>
     <input type="number" name="canais" value="{{ dvr.canais if dvr else 4 }}" required>
-    <div class="dica">Usado só pra montar a grade de canais na tela — não é lido automaticamente do DVR.</div>
+    <div class="dica">Usado só pra montar a grade de canais na tela — não é lido automaticamente do dispositivo.</div>
 
-    <label style="margin-top:22px; border-top:1px solid var(--border); padding-top:16px;">Ponte VPN (opcional)</label>
-    <div class="dica">Preencha só se esse DVR está numa rede que a VPS não alcança direto (ex: rede de casa, via WireGuard). Nesse caso o NeuraSeg fala com a porta redirecionada no PC-ponte, não direto com o DVR.</div>
+    <label class="separador">Ponte VPN (opcional)</label>
+    <div class="dica">Preencha só se esse dispositivo está numa rede que a VPS não alcança direto (ex: rede de casa, via WireGuard). Nesse caso o NeuraSeg fala com a porta redirecionada no PC-ponte, não direto com o dispositivo.</div>
     <div class="linha2">
       <div>
         <label>IP do PC-ponte (túnel)</label>
@@ -85,15 +56,26 @@
     </div>
     {% endif %}
 
-    <button type="submit">Salvar</button>
+    <div style="margin-top:22px; display:flex; gap:10px;">
+      <button class="btn" type="submit">Salvar</button>
+      <a class="btn-secundario" href="{{ url_for('dashboard') }}">Cancelar</a>
+    </div>
   </form>
 
   {% if dvr %}
   <form method="POST" action="{{ url_for('dvr_excluir', dvr_id=dvr.id) }}"
-        onsubmit="return confirm('Excluir este DVR e todo o histórico dele? Essa ação não pode ser desfeita.');">
-    <button type="submit" class="excluir">Excluir DVR</button>
+        onsubmit="return confirm('Excluir este dispositivo e todo o histórico dele? Essa ação não pode ser desfeita.');"
+        style="margin-top:14px; padding-top:14px; border-top:1px solid var(--border);">
+    <button type="submit" class="btn-secundario btn-perigo">Excluir dispositivo</button>
   </form>
   {% endif %}
 </div>
-</body>
-</html>
+
+<style>
+  .linha2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  .checkbox { display: flex; align-items: center; gap: 8px; margin-top: 16px; }
+  .checkbox input { width: auto; }
+  .dica { font-size: 12px; color: var(--text-dim2); margin-top: 4px; }
+  .separador { margin-top: 24px; border-top: 1px solid var(--border); padding-top: 16px; }
+</style>
+{% endblock %}

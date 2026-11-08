@@ -225,3 +225,38 @@ class DahuaClient:
         finally:
             self._get("/cgi-bin/mediaFileFind.cgi", params={"action": "close", "object": obj}, timeout=TIMEOUT_LONGO)
             self._get("/cgi-bin/mediaFileFind.cgi", params={"action": "destroy", "object": obj}, timeout=TIMEOUT_LONGO)
+
+    def eventos_stream(self):
+        """Gera eventos em tempo real (movimento, perda de vídeo, HD cheio,
+        IVS, facial, placas -- o que o dispositivo suportar) via
+        eventManager.cgi?action=attach. É uma conexão HTTP que fica aberta
+        pra sempre recebendo blocos de texto conforme os eventos acontecem
+        -- quem chama é responsável por reconectar se essa conexão cair."""
+        url = f"{self.base_url}/cgi-bin/eventManager.cgi"
+        params = {"action": "attach", "codes": "[All]"}
+        ultimo_erro = None
+        for auth in (HTTPDigestAuth(self.usuario, self.senha), HTTPBasicAuth(self.usuario, self.senha)):
+            try:
+                resp = requests.get(url, params=params, auth=auth, stream=True, timeout=(10, None))
+            except requests.RequestException as exc:
+                raise DahuaError(f"Falha de conexão com {self.host}:{self.porta_http} -- {exc}") from exc
+            if resp.status_code == 401:
+                ultimo_erro = DahuaError("Usuário/senha rejeitados pelo DVR (eventos)")
+                continue
+            if resp.status_code >= 400:
+                raise DahuaError(f"DVR respondeu {resp.status_code} em eventManager.cgi")
+            for linha_bruta in resp.iter_lines():
+                if not linha_bruta:
+                    continue
+                linha = linha_bruta.decode("utf-8", errors="replace") if isinstance(linha_bruta, bytes) else linha_bruta
+                if not linha.startswith("Code="):
+                    continue
+                evento = {}
+                for par in linha.split(";"):
+                    if "=" in par:
+                        chave, valor = par.split("=", 1)
+                        evento[chave.strip()] = valor.strip()
+                if evento.get("Code"):
+                    yield evento
+            return
+        raise ultimo_erro or DahuaError("Falha desconhecida ao conectar nos eventos do DVR")
