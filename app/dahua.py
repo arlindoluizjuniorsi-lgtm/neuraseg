@@ -13,6 +13,7 @@ se a resposta não for 2xx -- sem precisar o usuário nos dizer qual é.
 """
 from __future__ import annotations
 
+import time
 from datetime import datetime
 
 import requests
@@ -120,25 +121,35 @@ class DahuaClient:
             for d in discos.values()
         ]
 
-    def checar_online(self) -> tuple[bool, str]:
+    def checar_online(self, tentativas: int = 5) -> tuple[bool, str]:
         """Checagem rápida e barata de 'o DVR está respondendo?' pro dashboard.
         Retorna (online, detalhe) -- detalhe é o modelo se online, ou o motivo
-        da falha se offline."""
-        try:
-            info = self.info_sistema()
-            # O conjunto de campos devolvido varia por modelo/firmware --
-            # alguns mandam deviceType, outros só updateSerial (que já
-            # identifica o modelo, ex: "iMHDX3004") ou serialNumber.
-            modelo = (
-                info.get("deviceType")
-                or info.get("DeviceType")
-                or info.get("updateSerial")
-                or info.get("serialNumber")
-                or "sem identificação do modelo"
-            )
-            return True, modelo
-        except DahuaError as exc:
-            return False, str(exc)
+        da falha se offline.
+
+        Faz algumas tentativas antes de declarar offline: em links de VPN
+        (ex. WireGuard por trás de rede doméstica), perda de pacote
+        intermitente pode derrubar uma única tentativa sem o DVR estar
+        realmente fora do ar."""
+        erro = ""
+        for tentativa in range(tentativas):
+            try:
+                info = self.info_sistema()
+                # O conjunto de campos devolvido varia por modelo/firmware --
+                # alguns mandam deviceType, outros só updateSerial (que já
+                # identifica o modelo, ex: "iMHDX3004") ou serialNumber.
+                modelo = (
+                    info.get("deviceType")
+                    or info.get("DeviceType")
+                    or info.get("updateSerial")
+                    or info.get("serialNumber")
+                    or "sem identificação do modelo"
+                )
+                return True, modelo
+            except DahuaError as exc:
+                erro = str(exc)
+                if tentativa < tentativas - 1:
+                    time.sleep(1)
+        return False, erro
 
     def snapshot(self, canal: int = 1) -> bytes:
         """snapshot.cgi -- foto JPEG atual do canal."""
