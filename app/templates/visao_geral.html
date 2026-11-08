@@ -1,0 +1,71 @@
+{% extends "base.html" %}
+{% block titulo %}Visão geral{% endblock %}
+{% block subtitulo %}<div class="sub">Olá, {{ usuario_logado.nome.split(' ')[0] if usuario_logado else '' }}</div>{% endblock %}
+
+{% block content %}
+<div class="stats">
+  <div class="card stat">
+    <div class="stat-num">{{ dvrs|length }}</div>
+    <div class="stat-label">Dispositivos liberados pra você</div>
+  </div>
+  {% if usuario_logado.papel != 'tecnico' or true %}
+  <div class="card stat">
+    <div class="stat-num">{{ eventos_24h }}</div>
+    <div class="stat-label">Eventos nas últimas 24h</div>
+  </div>
+  {% endif %}
+  {% if total_usuarios is not none %}
+  <div class="card stat">
+    <div class="stat-num">{{ total_usuarios }}</div>
+    <div class="stat-label">Usuários ativos</div>
+  </div>
+  {% endif %}
+</div>
+
+<div class="acessos-rapidos">
+  <a href="{{ url_for('dispositivos') }}" class="card acesso-rapido">
+    <span class="acesso-icone">▦</span>
+    <div><strong>Dispositivos</strong><div class="acesso-desc">Ver, gerenciar e acessar cada DVR/câmera</div></div>
+  </a>
+  <a href="{{ url_for('mosaico') }}" class="card acesso-rapido">
+    <span class="acesso-icone">🖥</span>
+    <div><strong>Mosaico ao vivo</strong><div class="acesso-desc">Monte uma grade com câmeras de vários dispositivos</div></div>
+  </a>
+  {% if usuario_logado.papel != 'tecnico' %}
+  <a href="{{ url_for('eventos') }}" class="card acesso-rapido">
+    <span class="acesso-icone">⚠</span>
+    <div><strong>Eventos</strong><div class="acesso-desc">Alarmes detectados pelos dispositivos</div></div>
+  </a>
+  {% endif %}
+</div>
+
+{% if ultimos_eventos %}
+<h3 class="titulo-secao">Últimos eventos</h3>
+<div class="card" style="padding:0;">
+  <table>
+    <tr><th>Quando</th><th>Dispositivo</th><th>Evento</th></tr>
+    {% for ev in ultimos_eventos %}
+    <tr>
+      <td>{{ ev.criado_em[:19].replace('T',' ') }}</td>
+      <td>{{ ev.dvr_nome }}</td>
+      <td>{{ ev.codigo }} {{ '(' + ev.acao + ')' if ev.acao }}</td>
+    </tr>
+    {% endfor %}
+  </table>
+</div>
+{% endif %}
+
+<style>
+  .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 16px; margin-bottom: 24px; }
+  .stat { text-align: left; }
+  .stat-num { font-size: 32px; font-weight: 700; letter-spacing: -0.02em; }
+  .stat-label { font-size: 12.5px; color: var(--text-dim); margin-top: 4px; }
+  .acessos-rapidos { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 16px; margin-bottom: 28px; }
+  .acesso-rapido { display: flex; align-items: center; gap: 14px; text-decoration: none; color: var(--text); transition: border-color .1s ease; }
+  .acesso-rapido:hover { border-color: var(--accent); }
+  .acesso-icone { font-size: 24px; width: 42px; height: 42px; display: flex; align-items: center; justify-content: center;
+                  background: var(--accent-dim); border-radius: 10px; flex-shrink: 0; }
+  .acesso-desc { font-size: 12px; color: var(--text-dim); margin-top: 2px; font-weight: 400; }
+  .titulo-secao { font-size: 12.5px; color: var(--text-dim); text-transform: uppercase; letter-spacing: .04em; font-weight: 600; margin: 0 0 12px; }
+</style>
+{% endblock %}

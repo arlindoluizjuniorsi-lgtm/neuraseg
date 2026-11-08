@@ -1,0 +1,31 @@
+{% extends "base.html" %}
+{% block titulo %}{{ titulo_pagina }}{% endblock %}
+{% block head_extra %}
+<script src="https://cdn.jsdelivr.net/npm/hls.js@1/dist/hls.min.js"></script>
+{% endblock %}
+
+{% block content %}
+<div id="grade" class="grade-cameras"></div>
+
+<style>
+  .grade-cameras { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 14px; }
+  .tile-camera { position: relative; background: #000; border: 1px solid var(--border); border-radius: var(--radius);
+                 overflow: hidden; aspect-ratio: 16/9; }
+  .tile-camera video { width: 100%; height: 100%; object-fit: cover; cursor: pointer; display: block; }
+  .tile-legenda { position: absolute; left: 0; bottom: 0; right: 0; padding: 6px 10px; font-size: 12px;
+                  background: linear-gradient(transparent, rgba(0,0,0,.75)); color: #fff; }
+  .tile-msg { position: absolute; top: 50%; left: 0; right: 0; transform: translateY(-50%); text-align: center;
+              font-size: 12px; color: var(--text-dim); }
+</style>
+{% endblock %}
+
+{% block scripts %}
+<script src="{{ url_for('static', filename='js/grade.js') }}"></script>
+<script>
+var container = document.getElementById('grade');
+var cameras = {{ cameras | tojson }};
+cameras.forEach(function (c) {
+  montarTileCamera(container, c.dvr_id, c.canal, c.titulo, 'extra');
+});
+</script>
+{% endblock %}

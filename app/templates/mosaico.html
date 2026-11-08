@@ -1,0 +1,72 @@
+{% extends "base.html" %}
+{% block titulo %}Mosaico ao vivo{% endblock %}
+{% block subtitulo %}<div class="sub">Monte uma grade com câmeras de qualquer dispositivo liberado pra você</div>{% endblock %}
+{% block head_extra %}
+<script src="https://cdn.jsdelivr.net/npm/hls.js@1/dist/hls.min.js"></script>
+{% endblock %}
+{% block topbar_acoes %}
+  <button class="btn-secundario" onclick="document.getElementById('seletor').classList.toggle('aberto')">⚙ Escolher câmeras</button>
+{% endblock %}
+
+{% block content %}
+<div id="seletor" class="card seletor {{ 'aberto' if not cameras }}">
+  <form method="GET" id="formSelecao">
+    {% for dvr in dvrs %}
+    <div class="grupo-dvr">
+      <div class="grupo-dvr-titulo">{{ dvr.nome }}</div>
+      <div class="grupo-dvr-canais">
+        {% for i in range(1, dvr.canais + 1) %}
+        <label class="chip">
+          <input type="checkbox" name="cam" value="{{ dvr.id }}-{{ i }}" {{ 'checked' if (dvr.id, i) in selecionadas }}>
+          Canal {{ i }}
+        </label>
+        {% endfor %}
+      </div>
+    </div>
+    {% endfor %}
+    {% if not dvrs %}<div class="vazio">Nenhum dispositivo liberado pra você ainda.</div>{% endif %}
+    <button class="btn" type="submit" style="margin-top:14px;">Montar mosaico</button>
+  </form>
+</div>
+
+<div id="grade" class="grade-cameras"></div>
+{% if not cameras %}<div class="vazio">Escolha as câmeras acima pra montar o mosaico.</div>{% endif %}
+
+<style>
+  .seletor { display: none; margin-bottom: 20px; }
+  .seletor.aberto { display: block; }
+  .grupo-dvr { margin-bottom: 14px; }
+  .grupo-dvr-titulo { font-size: 13px; font-weight: 600; margin-bottom: 8px; }
+  .grupo-dvr-canais { display: flex; flex-wrap: wrap; gap: 8px; }
+  .chip { display: flex; align-items: center; gap: 6px; background: var(--bg-elevado); border: 1px solid var(--border);
+          border-radius: 7px; padding: 6px 10px; font-size: 12.5px; cursor: pointer; }
+  .chip input { width: auto; }
+  .grade-cameras { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 14px; }
+  .tile-camera { position: relative; background: #000; border: 1px solid var(--border); border-radius: var(--radius);
+                 overflow: hidden; aspect-ratio: 16/9; }
+  .tile-camera video { width: 100%; height: 100%; object-fit: cover; cursor: pointer; display: block; }
+  .tile-legenda { position: absolute; left: 0; bottom: 0; right: 0; padding: 6px 10px; font-size: 12px;
+                  background: linear-gradient(transparent, rgba(0,0,0,.75)); color: #fff; }
+  .tile-msg { position: absolute; top: 50%; left: 0; right: 0; transform: translateY(-50%); text-align: center;
+              font-size: 12px; color: var(--text-dim); }
+</style>
+{% endblock %}
+
+{% block scripts %}
+<script src="{{ url_for('static', filename='js/grade.js') }}"></script>
+<script>
+// o form usa GET pra refletir a seleção na URL (?cams=1-1,2-3) --
+// isso faz o mosaico ficar favoritável/compartilhável.
+document.getElementById('formSelecao').addEventListener('submit', function (e) {
+  e.preventDefault();
+  var marcados = Array.from(document.querySelectorAll('input[name="cam"]:checked')).map(c => c.value);
+  window.location.href = '/mosaico?cams=' + encodeURIComponent(marcados.join(','));
+});
+
+var container = document.getElementById('grade');
+var cameras = {{ cameras | tojson }};
+cameras.forEach(function (c) {
+  montarTileCamera(container, c.dvr_id, c.canal, c.titulo, 'extra');
+});
+</script>
+{% endblock %}

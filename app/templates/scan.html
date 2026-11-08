@@ -3,13 +3,6 @@
 {% block subtitulo %}<div class="sub">Procura dispositivos Dahua/Intelbras numa faixa de IP</div>{% endblock %}
 
 {% block content %}
-<div class="alerta alerta-aviso">
-  A VPS só consegue escanear redes que ela alcança diretamente. Pra dispositivos
-  na sua rede de casa (atrás da VPN), esse scan daqui não vai achar nada —
-  nesse caso, escaneie a partir do próprio PC-ponte (peça pro Claude gerar o
-  script local de scan, que roda no Windows e mostra os IPs achados ali mesmo).
-</div>
-
 <div class="card" style="max-width:520px;">
   <form method="POST">
     <label>Faixa de IP (CIDR)</label>

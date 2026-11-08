@@ -364,8 +364,37 @@ def logout():
 @app.route("/")
 @login_required
 def dashboard():
+    usuario = usuario_atual()
+    dvrs = dvrs_do_usuario(usuario)
+    filtro, params = _filtro_dvrs_usuario_sql(usuario) if papel_pode(usuario["papel"], "eventos") else ("", [])
+    conn = get_conn()
+    eventos_24h = 0
+    ultimos_eventos = []
+    if papel_pode(usuario["papel"], "eventos"):
+        eventos_24h = conn.execute(
+            f"""SELECT COUNT(*) AS n FROM eventos_alarme ea
+                WHERE ea.criado_em > datetime('now', '-1 day') {filtro}""",
+            params,
+        ).fetchone()["n"]
+        ultimos_eventos = conn.execute(
+            f"""SELECT ea.*, d.nome AS dvr_nome FROM eventos_alarme ea
+                JOIN dvrs d ON d.id = ea.dvr_id
+                WHERE 1=1 {filtro} ORDER BY ea.id DESC LIMIT 6""",
+            params,
+        ).fetchall()
+    total_usuarios = conn.execute("SELECT COUNT(*) AS n FROM usuarios WHERE ativo = 1").fetchone()["n"] if usuario["papel"] == "admin" else None
+    conn.close()
+    return render_template(
+        "visao_geral.html", dvrs=dvrs, eventos_24h=eventos_24h, ultimos_eventos=ultimos_eventos,
+        total_usuarios=total_usuarios, secao="home",
+    )
+
+
+@app.route("/dispositivos")
+@login_required
+def dispositivos():
     dvrs = dvrs_do_usuario(usuario_atual())
-    return render_template("dashboard.html", dvrs=dvrs, secao="dashboard")
+    return render_template("dispositivos.html", dvrs=dvrs, secao="dispositivos")
 
 
 def _campo_bridge(nome):
@@ -402,7 +431,7 @@ def dvr_novo():
         conn.commit()
         conn.close()
         garantir_thread_eventos(novo_id)
-        return redirect(url_for("dashboard"))
+        return redirect(url_for("dispositivos"))
     prefill = {"host": request.args.get("host", ""), "porta_http": request.args.get("porta_http", 80)}
     return render_template("dvr_form.html", dvr=None, secao="novo", prefill=prefill)
 
@@ -442,7 +471,7 @@ def dvr_editar(dvr_id):
         conn.close()
         if request.form.get("ativo"):
             garantir_thread_eventos(dvr_id)
-        return redirect(url_for("dashboard"))
+        return redirect(url_for("dispositivos"))
     conn.close()
     return render_template("dvr_form.html", dvr=dvr)
 
@@ -455,7 +484,7 @@ def dvr_excluir(dvr_id):
     conn.execute("DELETE FROM eventos WHERE dvr_id = ?", (dvr_id,))
     conn.commit()
     conn.close()
-    return redirect(url_for("dashboard"))
+    return redirect(url_for("dispositivos"))
 
 
 @app.route("/dvrs/<int:dvr_id>")
@@ -726,37 +755,98 @@ def gravacoes_baixar_arquivo(dvr_id):
 
 # -------------------------------------------------------------- live view ---
 
+def _preparar_live(dvr, canal, qualidade):
+    """Registra (ou reaproveita) o path no MediaMTX pra esse canal e
+    devolve o path_hls -- usado tanto pela tela de um canal só quanto
+    pelas grades (várias câmeras na mesma página)."""
+    subtipo = 0 if qualidade == "principal" else 1
+    cliente = dvr_para_cliente(dvr)
+    nome_path = f"dvr{dvr['id']}ch{canal}sub{subtipo}"
+    mediamtx.garantir_path(nome_path, cliente.url_rtsp(canal, subtipo=subtipo))
+    return f"/live-hls/{nome_path}/index.m3u8"
+
+
 @app.route("/dvrs/<int:dvr_id>/live/<int:canal>")
 @login_required
 def live_canal(dvr_id, canal):
-    """Registra (ou reaproveita) o path no MediaMTX pra esse canal e devolve
-    o HTML do player, que vai buscar o HLS via /live-hls/<nome>/... (mesma
-    origem, sem precisar expor o MediaMTX direto).
-
-    ?qualidade=extra (padrão) usa o substream -- normalmente H264, toca em
-    qualquer navegador. ?qualidade=principal usa o stream cheio -- maior
-    resolução, mas em muitos DVRs Dahua/Intelbras vem em H265, que boa
-    parte dos navegadores (Chrome, Firefox) não decodifica via HLS."""
+    """?qualidade=extra (padrão) usa o substream -- normalmente H264, toca
+    em qualquer navegador. ?qualidade=principal usa o stream cheio --
+    maior resolução, mas em muitos DVRs Dahua/Intelbras vem em H265, que
+    boa parte dos navegadores (Chrome, Firefox) não decodifica via HLS."""
     usuario = usuario_atual()
     if not dvr_acessivel(usuario, dvr_id) or not papel_pode(usuario["papel"], "live"):
         return "Acesso negado", 403
     qualidade = request.args.get("qualidade", "extra")
-    subtipo = 0 if qualidade == "principal" else 1
     conn = get_conn()
     dvr = conn.execute("SELECT * FROM dvrs WHERE id = ?", (dvr_id,)).fetchone()
     conn.close()
     if not dvr:
         return "DVR não encontrado", 404
-    cliente = dvr_para_cliente(dvr)
-    nome_path = f"dvr{dvr_id}ch{canal}sub{subtipo}"
     try:
-        mediamtx.garantir_path(nome_path, cliente.url_rtsp(canal, subtipo=subtipo))
+        path_hls = _preparar_live(dvr, canal, qualidade)
     except (mediamtx.MediaMtxError, DahuaError) as exc:
         return f"Não foi possível preparar o live view: {exc}", 502
-    return render_template(
-        "live.html", dvr=dvr, canal=canal, qualidade=qualidade,
-        path_hls=f"/live-hls/{nome_path}/index.m3u8",
-    )
+    return render_template("live.html", dvr=dvr, canal=canal, qualidade=qualidade, path_hls=path_hls)
+
+
+@app.route("/api/dvrs/<int:dvr_id>/live/<int:canal>/preparar")
+@login_required
+def api_preparar_live(dvr_id, canal):
+    """Versão em JSON do live_canal -- usada pelas grades (mosaico e grade
+    por DVR), que mostram várias câmeras na mesma página e precisam só do
+    path_hls de cada uma, sem renderizar uma página inteira por câmera."""
+    usuario = usuario_atual()
+    if not dvr_acessivel(usuario, dvr_id) or not papel_pode(usuario["papel"], "live"):
+        return jsonify({"erro": "acesso negado"}), 403
+    qualidade = request.args.get("qualidade", "extra")
+    conn = get_conn()
+    dvr = conn.execute("SELECT * FROM dvrs WHERE id = ?", (dvr_id,)).fetchone()
+    conn.close()
+    if not dvr:
+        return jsonify({"erro": "não encontrado"}), 404
+    try:
+        path_hls = _preparar_live(dvr, canal, qualidade)
+    except (mediamtx.MediaMtxError, DahuaError) as exc:
+        return jsonify({"erro": str(exc)}), 502
+    return jsonify({"path_hls": path_hls})
+
+
+@app.route("/dvrs/<int:dvr_id>/live-grade")
+@login_required
+def dvr_live_grade(dvr_id):
+    """Mostra TODOS os canais desse DVR numa grade, ao vivo, na mesma tela."""
+    usuario = usuario_atual()
+    if not dvr_acessivel(usuario, dvr_id) or not papel_pode(usuario["papel"], "live"):
+        return "Acesso negado", 403
+    conn = get_conn()
+    dvr = conn.execute("SELECT * FROM dvrs WHERE id = ?", (dvr_id,)).fetchone()
+    conn.close()
+    if not dvr:
+        return "DVR não encontrado", 404
+    cameras = [{"dvr_id": dvr_id, "canal": i, "titulo": f"Canal {i}"} for i in range(1, dvr["canais"] + 1)]
+    return render_template("grade.html", titulo_pagina=f"Grade — {dvr['nome']}", cameras=cameras, secao="dispositivos")
+
+
+@app.route("/mosaico")
+@login_required
+def mosaico():
+    """Grade customizável com câmeras de qualquer DVR liberado -- a
+    seleção fica guardada na própria URL (?cams=dvrId-canal,dvrId-canal),
+    então dá pra favoritar/compartilhar um mosaico específico."""
+    usuario = usuario_atual()
+    dvrs = dvrs_do_usuario(usuario)
+    selecionadas = set()
+    for par in request.args.get("cams", "").split(","):
+        if "-" in par:
+            d, c = par.split("-", 1)
+            if d.isdigit() and c.isdigit():
+                selecionadas.add((int(d), int(c)))
+    cameras = []
+    for dvr in dvrs:
+        for i in range(1, dvr["canais"] + 1):
+            if (dvr["id"], i) in selecionadas:
+                cameras.append({"dvr_id": dvr["id"], "canal": i, "titulo": f"{dvr['nome']} — Canal {i}"})
+    return render_template("mosaico.html", dvrs=dvrs, cameras=cameras, selecionadas=selecionadas, secao="mosaico")
 
 
 @app.route("/live-hls/<path:subpath>")

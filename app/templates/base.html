@@ -5,6 +5,14 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>NeuraSeg{% if titulo %} — {{ titulo }}{% endif %}</title>
 <link rel="icon" href="{{ url_for('static', filename='img/favicon.png') }}">
+<script>
+  // Aplica o tema ANTES da página desenhar, senão pisca o tema errado
+  // por uma fração de segundo antes do CSS/JS de baixo rodar.
+  (function () {
+    var tema = localStorage.getItem('neuraseg_tema') || 'escuro';
+    document.documentElement.setAttribute('data-tema', tema);
+  })();
+</script>
 <style>
   :root {
     --bg: #0b0d12;
@@ -22,6 +30,24 @@
     --warn: #f0b94f;
     --radius: 10px;
   }
+  html[data-tema="claro"] {
+    --bg: #f3f4f7;
+    --bg-elevado: #ffffff;
+    --card: #ffffff;
+    --card-hover: #f2f4f8;
+    --border: #e2e5eb;
+    --text: #1a1d24;
+    --text-dim: #5d6577;
+    --text-dim2: #8991a3;
+    --accent: #3568d8;
+    --accent-dim: #dde7fc;
+    --ok: #1a9b63;
+    --off: #e0394a;
+    --warn: #b9780d;
+  }
+  html[data-tema="claro"] .badge-ok { background: rgba(26,155,99,.12); }
+  html[data-tema="claro"] .badge-off { background: rgba(224,57,74,.12); }
+  html[data-tema="claro"] .badge-warn { background: rgba(185,120,13,.12); }
   * { box-sizing: border-box; }
   body {
     margin: 0; min-height: 100vh; display: flex;
@@ -34,25 +60,46 @@
   .sidebar {
     width: 230px; flex-shrink: 0; background: var(--bg-elevado);
     border-right: 1px solid var(--border); display: flex; flex-direction: column;
-    position: sticky; top: 0; height: 100vh;
+    position: sticky; top: 0; height: 100vh; transition: width .15s ease;
   }
   .marca {
     padding: 20px 20px 16px; font-size: 17px; font-weight: 700;
     display: flex; align-items: center; gap: 8px; letter-spacing: -0.02em;
   }
   .marca .ponto { color: var(--accent); }
-  .marca-logo { width: 26px; height: 26px; object-fit: contain; }
+  .marca-logo { width: 26px; height: 26px; object-fit: contain; flex-shrink: 0; }
+  .marca-texto, .sidebar-rodape-info, nav.menu a .rotulo { transition: opacity .1s ease; }
   nav.menu { flex: 1; padding: 8px 12px; display: flex; flex-direction: column; gap: 2px; }
   nav.menu a {
     display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: 8px;
-    text-decoration: none; color: var(--text-dim); font-size: 13.5px; font-weight: 500;
+    text-decoration: none; color: var(--text-dim); font-size: 13.5px; font-weight: 500; white-space: nowrap; overflow: hidden;
   }
   nav.menu a:hover { background: var(--card); color: var(--text); }
-  nav.menu a.ativo { background: var(--accent-dim); color: #fff; }
-  nav.menu .icone { width: 18px; text-align: center; opacity: .9; }
+  nav.menu a.ativo { background: var(--accent-dim); color: var(--accent); font-weight: 600; }
+  nav.menu .icone { width: 18px; text-align: center; opacity: .9; flex-shrink: 0; }
   .sidebar-rodape { padding: 14px 20px; border-top: 1px solid var(--border); }
   .sidebar-rodape a { font-size: 12.5px; color: var(--text-dim2); text-decoration: none; }
   .sidebar-rodape a:hover { color: var(--text-dim); }
+  .sidebar-toggle {
+    width: 100%; background: none; border: none; color: var(--text-dim); cursor: pointer;
+    padding: 10px 20px; text-align: left; font-size: 12px; display: flex; align-items: center; gap: 8px;
+  }
+  .sidebar-toggle:hover { color: var(--text); }
+  .tema-toggle {
+    background: var(--card); border: 1px solid var(--border); color: var(--text-dim); cursor: pointer;
+    border-radius: 7px; padding: 6px 9px; font-size: 13px; margin-bottom: 8px; width: 100%;
+  }
+  .tema-toggle:hover { color: var(--text); }
+
+  /* ---- sidebar recolhida ---- */
+  .sidebar.recolhida { width: 64px; }
+  .sidebar.recolhida .marca-texto, .sidebar.recolhida nav.menu a .rotulo,
+  .sidebar.recolhida .sidebar-rodape-info, .sidebar.recolhida .sidebar-toggle span.rotulo,
+  .sidebar.recolhida .tema-toggle span.rotulo { display: none; }
+  .sidebar.recolhida .marca { justify-content: center; padding: 20px 10px 16px; }
+  .sidebar.recolhida nav.menu a { justify-content: center; padding: 10px; }
+  .sidebar.recolhida .sidebar-rodape { display: flex; flex-direction: column; align-items: center; }
+  .sidebar.recolhida .sidebar-toggle { justify-content: center; padding: 10px; }
 
   /* ---- área principal ---- */
   .principal { flex: 1; min-width: 0; }
@@ -123,39 +170,56 @@
 {% block head_extra %}{% endblock %}
 </head>
 <body>
-  <aside class="sidebar">
-    <div class="marca"><img src="{{ url_for('static', filename='img/logo_icone.png') }}" alt="NeuraSeg" class="marca-logo"> NeuraSeg<span class="ponto">.</span></div>
+  <aside class="sidebar" id="sidebar">
+    <div class="marca">
+      <img src="{{ url_for('static', filename='img/logo_icone.png') }}" alt="NeuraSeg" class="marca-logo">
+      <span class="marca-texto">NeuraSeg<span class="ponto">.</span></span>
+    </div>
     <nav class="menu">
-      <a href="{{ url_for('dashboard') }}" class="{{ 'ativo' if secao == 'dashboard' }}">
-        <span class="icone">▦</span> Dispositivos
+      <a href="{{ url_for('dashboard') }}" class="{{ 'ativo' if secao == 'home' }}" title="Visão geral">
+        <span class="icone">⌂</span><span class="rotulo">Visão geral</span>
       </a>
-      <a href="{{ url_for('eventos') }}" class="{{ 'ativo' if secao == 'eventos' }}">
-        <span class="icone">⚠</span> Eventos
+      <a href="{{ url_for('dispositivos') }}" class="{{ 'ativo' if secao == 'dispositivos' }}" title="Dispositivos">
+        <span class="icone">▦</span><span class="rotulo">Dispositivos</span>
       </a>
+      <a href="{{ url_for('mosaico') }}" class="{{ 'ativo' if secao == 'mosaico' }}" title="Mosaico ao vivo">
+        <span class="icone">🖥</span><span class="rotulo">Mosaico</span>
+      </a>
+      {% if usuario_logado and usuario_logado.papel != 'tecnico' %}
+      <a href="{{ url_for('eventos') }}" class="{{ 'ativo' if secao == 'eventos' }}" title="Eventos">
+        <span class="icone">⚠</span><span class="rotulo">Eventos</span>
+      </a>
+      {% endif %}
       {% if usuario_logado and usuario_logado.papel == 'admin' %}
-      <a href="{{ url_for('scan_rede') }}" class="{{ 'ativo' if secao == 'scan' }}">
-        <span class="icone">🔎</span> Escanear rede
+      <a href="{{ url_for('scan_rede') }}" class="{{ 'ativo' if secao == 'scan' }}" title="Escanear rede">
+        <span class="icone">🔎</span><span class="rotulo">Escanear rede</span>
       </a>
-      <a href="{{ url_for('senha_lote') }}" class="{{ 'ativo' if secao == 'senha_lote' }}">
-        <span class="icone">🔑</span> Senha em lote
+      <a href="{{ url_for('senha_lote') }}" class="{{ 'ativo' if secao == 'senha_lote' }}" title="Senha em lote">
+        <span class="icone">🔑</span><span class="rotulo">Senha em lote</span>
       </a>
-      <a href="{{ url_for('api_chaves') }}" class="{{ 'ativo' if secao == 'api' }}">
-        <span class="icone">⚙</span> API
+      <a href="{{ url_for('api_chaves') }}" class="{{ 'ativo' if secao == 'api' }}" title="API">
+        <span class="icone">⚙</span><span class="rotulo">API</span>
       </a>
-      <a href="{{ url_for('usuarios') }}" class="{{ 'ativo' if secao == 'usuarios' }}">
-        <span class="icone">👤</span> Usuários
+      <a href="{{ url_for('usuarios') }}" class="{{ 'ativo' if secao == 'usuarios' }}" title="Usuários">
+        <span class="icone">👤</span><span class="rotulo">Usuários</span>
       </a>
-      <a href="{{ url_for('dvr_novo') }}" class="{{ 'ativo' if secao == 'novo' }}">
-        <span class="icone">＋</span> Novo dispositivo
+      <a href="{{ url_for('dvr_novo') }}" class="{{ 'ativo' if secao == 'novo' }}" title="Novo dispositivo">
+        <span class="icone">＋</span><span class="rotulo">Novo dispositivo</span>
       </a>
       {% endif %}
     </nav>
     <div class="sidebar-rodape">
       {% if usuario_logado %}
-      <div style="font-size:12px; color:var(--text-dim2); margin-bottom:8px;">
+      <div class="sidebar-rodape-info" style="font-size:12px; color:var(--text-dim2); margin-bottom:8px;">
         {{ usuario_logado.nome }}<br>{{ PAPEIS_LABEL.get(usuario_logado.papel, usuario_logado.papel) }}
       </div>
       {% endif %}
+      <button class="tema-toggle" onclick="alternarTema()" id="btnTema" title="Alternar tema claro/escuro">
+        <span id="iconeTema">☾</span> <span class="rotulo">Tema</span>
+      </button>
+      <button class="sidebar-toggle" onclick="alternarSidebar()" title="Recolher menu">
+        <span id="iconeRecolher">«</span> <span class="rotulo">Recolher</span>
+      </button>
       <a href="{{ url_for('logout') }}">Sair</a>
     </div>
   </aside>
@@ -171,6 +235,30 @@
       {% block content %}{% endblock %}
     </div>
   </div>
+<script>
+  function atualizarIconeTema() {
+    var tema = document.documentElement.getAttribute('data-tema');
+    document.getElementById('iconeTema').textContent = tema === 'claro' ? '☀' : '☾';
+  }
+  function alternarTema() {
+    var atual = document.documentElement.getAttribute('data-tema') || 'escuro';
+    var novo = atual === 'claro' ? 'escuro' : 'claro';
+    document.documentElement.setAttribute('data-tema', novo);
+    localStorage.setItem('neuraseg_tema', novo);
+    atualizarIconeTema();
+  }
+  function alternarSidebar() {
+    var sidebar = document.getElementById('sidebar');
+    var recolhida = sidebar.classList.toggle('recolhida');
+    localStorage.setItem('neuraseg_sidebar_recolhida', recolhida ? '1' : '0');
+    document.getElementById('iconeRecolher').textContent = recolhida ? '»' : '«';
+  }
+  atualizarIconeTema();
+  if (localStorage.getItem('neuraseg_sidebar_recolhida') === '1') {
+    document.getElementById('sidebar').classList.add('recolhida');
+    document.getElementById('iconeRecolher').textContent = '»';
+  }
+</script>
 {% block scripts %}{% endblock %}
 </body>
 </html>
