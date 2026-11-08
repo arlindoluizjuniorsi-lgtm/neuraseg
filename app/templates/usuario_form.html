@@ -1,0 +1,63 @@
+{% extends "base.html" %}
+{% block titulo %}{{ 'Editar usuário' if usuario else 'Novo usuário' }}{% endblock %}
+
+{% block content %}
+{% if erro %}<div class="alerta alerta-erro">{{ erro }}</div>{% endif %}
+
+<div class="card" style="max-width:560px;">
+  <form method="POST">
+    <label>Nome</label>
+    <input type="text" name="nome" value="{{ usuario.nome if usuario else '' }}" required>
+
+    <label>Login</label>
+    <input type="text" name="usuario" value="{{ usuario.usuario if usuario else '' }}" {{ 'readonly style="opacity:.6;"' if usuario else '' }} required>
+
+    <label>Senha {{ '(deixe em branco pra manter a atual)' if usuario else '' }}</label>
+    <input type="password" name="senha" {{ 'required' if not usuario else '' }}>
+
+    <label>Papel</label>
+    <select name="papel">
+      {% for valor, rotulo in [('admin', 'Administrador'), ('operador', 'Operador de monitoramento'), ('tecnico', 'Técnico de reparo')] %}
+      <option value="{{ valor }}" {{ 'selected' if usuario and usuario.papel == valor }}>{{ rotulo }}</option>
+      {% endfor %}
+    </select>
+    <div class="dica" style="font-size:12px; color:var(--text-dim2); margin-top:4px;">
+      <strong>Administrador</strong>: acesso total, gerencia usuários e dispositivos.<br>
+      <strong>Operador de monitoramento</strong>: só visualiza (ao vivo, gravações, eventos) os dispositivos liberados abaixo.<br>
+      <strong>Técnico de reparo</strong>: visualiza ao vivo, eventos e pode reiniciar os dispositivos liberados abaixo.
+    </div>
+
+    <label style="margin-top:20px;">Dispositivos liberados <span style="font-weight:400; color:var(--text-dim2);">(ignorado se o papel for Administrador -- admin vê tudo)</span></label>
+    <div style="max-height:220px; overflow-y:auto; border:1px solid var(--border); border-radius:8px; padding:10px; margin-top:6px;">
+      {% for dvr in dvrs %}
+      <div style="display:flex; align-items:center; gap:8px; padding:4px 0;">
+        <input type="checkbox" name="dvr_id" value="{{ dvr.id }}" id="dv{{ dvr.id }}" style="width:auto;"
+               {{ 'checked' if dvr.id in dvrs_selecionados }}>
+        <label for="dv{{ dvr.id }}" style="margin:0; font-weight:400; color:var(--text);">{{ dvr.nome }} ({{ dvr.cliente }})</label>
+      </div>
+      {% endfor %}
+      {% if not dvrs %}<div style="color:var(--text-dim2); font-size:13px;">Nenhum dispositivo cadastrado ainda.</div>{% endif %}
+    </div>
+
+    {% if usuario %}
+    <div class="checkbox" style="display:flex; align-items:center; gap:8px; margin-top:16px;">
+      <input type="checkbox" name="ativo" id="ativo" style="width:auto;" {{ 'checked' if usuario.ativo }}>
+      <label for="ativo" style="margin:0; font-weight:400;">Ativo</label>
+    </div>
+    {% endif %}
+
+    <div style="margin-top:22px; display:flex; gap:10px;">
+      <button class="btn" type="submit">Salvar</button>
+      <a class="btn-secundario" href="{{ url_for('usuarios') }}">Cancelar</a>
+    </div>
+  </form>
+
+  {% if usuario %}
+  <form method="POST" action="{{ url_for('usuario_excluir', usuario_id=usuario.id) }}"
+        onsubmit="return confirm('Excluir esse usuário? Ele perde o acesso imediatamente.');"
+        style="margin-top:14px; padding-top:14px; border-top:1px solid var(--border);">
+    <button type="submit" class="btn-secundario btn-perigo">Excluir usuário</button>
+  </form>
+  {% endif %}
+</div>
+{% endblock %}

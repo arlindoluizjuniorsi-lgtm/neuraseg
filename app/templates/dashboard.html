@@ -2,7 +2,9 @@
 {% block titulo %}Dispositivos{% endblock %}
 {% block subtitulo %}<div class="sub">{{ dvrs|length }} cadastrado(s)</div>{% endblock %}
 {% block topbar_acoes %}
+  {% if usuario_logado and usuario_logado.papel == 'admin' %}
   <a class="btn" href="{{ url_for('dvr_novo') }}">＋ Novo dispositivo</a>
+  {% endif %}
 {% endblock %}
 
 {% block content %}
@@ -27,8 +29,12 @@
     </div>
     <div class="dvr-card-acoes">
       <a class="btn-secundario" href="{{ url_for('dvr_detalhe', dvr_id=dvr.id) }}">Ver canais</a>
+      {% if usuario_logado.papel in ('admin', 'operador') %}
       <a class="btn-secundario" href="{{ url_for('gravacoes', dvr_id=dvr.id) }}">Gravações</a>
+      {% endif %}
+      {% if usuario_logado.papel == 'admin' %}
       <a class="btn-secundario" href="{{ url_for('dvr_editar', dvr_id=dvr.id) }}">Editar</a>
+      {% endif %}
     </div>
   </div>
   {% endfor %}

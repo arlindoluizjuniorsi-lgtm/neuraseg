@@ -4,6 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>NeuraSeg{% if titulo %} — {{ titulo }}{% endif %}</title>
+<link rel="icon" href="{{ url_for('static', filename='img/favicon.png') }}">
 <style>
   :root {
     --bg: #0b0d12;
@@ -40,6 +41,7 @@
     display: flex; align-items: center; gap: 8px; letter-spacing: -0.02em;
   }
   .marca .ponto { color: var(--accent); }
+  .marca-logo { width: 26px; height: 26px; object-fit: contain; }
   nav.menu { flex: 1; padding: 8px 12px; display: flex; flex-direction: column; gap: 2px; }
   nav.menu a {
     display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: 8px;
@@ -122,7 +124,7 @@
 </head>
 <body>
   <aside class="sidebar">
-    <div class="marca">🎥 NeuraSeg<span class="ponto">.</span></div>
+    <div class="marca"><img src="{{ url_for('static', filename='img/logo_icone.png') }}" alt="NeuraSeg" class="marca-logo"> NeuraSeg<span class="ponto">.</span></div>
     <nav class="menu">
       <a href="{{ url_for('dashboard') }}" class="{{ 'ativo' if secao == 'dashboard' }}">
         <span class="icone">▦</span> Dispositivos
@@ -130,6 +132,7 @@
       <a href="{{ url_for('eventos') }}" class="{{ 'ativo' if secao == 'eventos' }}">
         <span class="icone">⚠</span> Eventos
       </a>
+      {% if usuario_logado and usuario_logado.papel == 'admin' %}
       <a href="{{ url_for('scan_rede') }}" class="{{ 'ativo' if secao == 'scan' }}">
         <span class="icone">🔎</span> Escanear rede
       </a>
@@ -139,11 +142,20 @@
       <a href="{{ url_for('api_chaves') }}" class="{{ 'ativo' if secao == 'api' }}">
         <span class="icone">⚙</span> API
       </a>
+      <a href="{{ url_for('usuarios') }}" class="{{ 'ativo' if secao == 'usuarios' }}">
+        <span class="icone">👤</span> Usuários
+      </a>
       <a href="{{ url_for('dvr_novo') }}" class="{{ 'ativo' if secao == 'novo' }}">
         <span class="icone">＋</span> Novo dispositivo
       </a>
+      {% endif %}
     </nav>
     <div class="sidebar-rodape">
+      {% if usuario_logado %}
+      <div style="font-size:12px; color:var(--text-dim2); margin-bottom:8px;">
+        {{ usuario_logado.nome }}<br>{{ PAPEIS_LABEL.get(usuario_logado.papel, usuario_logado.papel) }}
+      </div>
+      {% endif %}
       <a href="{{ url_for('logout') }}">Sair</a>
     </div>
   </aside>

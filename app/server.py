@@ -1,6 +1,7 @@
 import hashlib
 import logging
 import os
+import re
 import secrets
 import sqlite3
 import subprocess
@@ -14,12 +15,14 @@ from pathlib import Path
 import requests
 from dotenv import load_dotenv
 from flask import Flask, Response, jsonify, redirect, render_template, request, session, stream_with_context, url_for
+from werkzeug.security import check_password_hash, generate_password_hash
 
 BASE = Path(__file__).resolve().parent.parent
 load_dotenv(BASE / ".env")
 
 from crypto import cifrar, decifrar  # noqa: E402  (precisa do .env carregado antes)
 from dahua import DahuaClient, DahuaError, escanear_rede  # noqa: E402
+from onvif_client import OnvifClient  # noqa: E402
 import mediamtx  # noqa: E402
 
 DB_PATH = BASE / "data" / "neuraseg.db"
@@ -64,11 +67,15 @@ def init_db():
             criado_em TEXT NOT NULL,
             bridge_host TEXT,
             bridge_porta_http INTEGER,
-            bridge_porta_rtsp INTEGER
+            bridge_porta_rtsp INTEGER,
+            tipo TEXT NOT NULL DEFAULT 'dahua'
         )"""
     )
     colunas = {r["name"] for r in conn.execute("PRAGMA table_info(dvrs)")}
-    for coluna, tipo in (("bridge_host", "TEXT"), ("bridge_porta_http", "INTEGER"), ("bridge_porta_rtsp", "INTEGER")):
+    for coluna, tipo in (
+        ("bridge_host", "TEXT"), ("bridge_porta_http", "INTEGER"), ("bridge_porta_rtsp", "INTEGER"),
+        ("tipo", "TEXT NOT NULL DEFAULT 'dahua'"),
+    ):
         if coluna not in colunas:
             conn.execute(f"ALTER TABLE dvrs ADD COLUMN {coluna} {tipo}")
     conn.execute(
@@ -99,7 +106,35 @@ def init_db():
             ultimo_uso TEXT
         )"""
     )
+    conn.execute(
+        """CREATE TABLE IF NOT EXISTS usuarios (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            nome TEXT NOT NULL,
+            usuario TEXT NOT NULL UNIQUE,
+            senha_hash TEXT NOT NULL,
+            papel TEXT NOT NULL DEFAULT 'operador',
+            ativo INTEGER NOT NULL DEFAULT 1,
+            criado_em TEXT NOT NULL
+        )"""
+    )
+    conn.execute(
+        """CREATE TABLE IF NOT EXISTS usuario_dvrs (
+            usuario_id INTEGER NOT NULL,
+            dvr_id INTEGER NOT NULL,
+            PRIMARY KEY (usuario_id, dvr_id)
+        )"""
+    )
     conn.commit()
+    # Bootstrap: se ainda não existe nenhum usuário, cria um admin a partir
+    # das credenciais que já estavam no .env -- assim ninguém fica trancado
+    # de fora depois dessa atualização.
+    if conn.execute("SELECT COUNT(*) AS n FROM usuarios").fetchone()["n"] == 0 and NEURASEG_PASS:
+        conn.execute(
+            "INSERT INTO usuarios (nome, usuario, senha_hash, papel, ativo, criado_em) VALUES (?, ?, ?, 'admin', 1, ?)",
+            (NEURASEG_USER, NEURASEG_USER, generate_password_hash(NEURASEG_PASS), datetime.now().isoformat()),
+        )
+        conn.commit()
+        log.info("Usuário admin '%s' criado a partir do .env (bootstrap)", NEURASEG_USER)
     conn.close()
 
 
@@ -113,21 +148,98 @@ def registrar_evento(dvr_id: int, tipo: str, detalhe: str = ""):
     conn.close()
 
 
-def dvr_para_cliente(row: sqlite3.Row) -> DahuaClient:
+def dvr_para_cliente(row: sqlite3.Row):
     """Quando o DVR fica atrás de uma VPN (bridge_host preenchido), falamos
     com a porta redirecionada no PC-ponte em vez do host/porta reais do
     DVR -- tudo isso fica transparente pro resto do código, que só pede
-    um DahuaClient e não precisa saber se existe bridge ou não."""
+    um cliente e não precisa saber se existe bridge ou não.
+
+    O tipo ('dahua' ou 'onvif') decide qual classe usar -- as duas expõem
+    os mesmos nomes de método, então o resto do código nem precisa saber
+    qual é qual."""
     host = row["bridge_host"] or row["host"]
     porta_http = row["bridge_porta_http"] or row["porta_http"]
     porta_rtsp = row["bridge_porta_rtsp"] or row["porta_rtsp"]
-    return DahuaClient(
+    classe = OnvifClient if row["tipo"] == "onvif" else DahuaClient
+    return classe(
         host=host,
         porta_http=porta_http,
         porta_rtsp=porta_rtsp,
         usuario=row["usuario"],
         senha=decifrar(row["senha_cifrada"]),
     )
+
+
+# --------------------------------------------------------------- usuários ---
+# Três papéis: admin (tudo), operador (só visualização -- live, gravações,
+# eventos) e técnico (manutenção -- live, eventos, reiniciar DVR). Cada
+# usuário não-admin só vê/acessa os DVRs explicitamente liberados pra ele
+# em usuario_dvrs.
+
+PERMISSOES_PAPEL = {
+    "admin": {"ver", "live", "gravacoes", "eventos", "reboot", "gerenciar"},
+    "operador": {"ver", "live", "gravacoes", "eventos"},
+    "tecnico": {"ver", "live", "eventos", "reboot"},
+}
+
+PAPEIS_LABEL = {"admin": "Administrador", "operador": "Operador de monitoramento", "tecnico": "Técnico de reparo"}
+
+
+def usuario_atual():
+    uid = session.get("usuario_id")
+    if not uid:
+        return None
+    conn = get_conn()
+    u = conn.execute("SELECT * FROM usuarios WHERE id = ? AND ativo = 1", (uid,)).fetchone()
+    conn.close()
+    return u
+
+
+def papel_pode(papel: str, acao: str) -> bool:
+    return acao in PERMISSOES_PAPEL.get(papel, set())
+
+
+def dvr_acessivel(usuario, dvr_id: int) -> bool:
+    if usuario["papel"] == "admin":
+        return True
+    conn = get_conn()
+    r = conn.execute(
+        "SELECT 1 FROM usuario_dvrs WHERE usuario_id = ? AND dvr_id = ?", (usuario["id"], dvr_id)
+    ).fetchone()
+    conn.close()
+    return r is not None
+
+
+def dvrs_do_usuario(usuario):
+    conn = get_conn()
+    if usuario["papel"] == "admin":
+        dvrs = conn.execute("SELECT * FROM dvrs ORDER BY cliente, nome").fetchall()
+    else:
+        dvrs = conn.execute(
+            """SELECT d.* FROM dvrs d JOIN usuario_dvrs ud ON ud.dvr_id = d.id
+               WHERE ud.usuario_id = ? ORDER BY d.cliente, d.nome""",
+            (usuario["id"],),
+        ).fetchall()
+    conn.close()
+    return dvrs
+
+
+def requer_admin(view):
+    @wraps(view)
+    def wrapped(*args, **kwargs):
+        u = usuario_atual()
+        if not u:
+            return redirect(url_for("login", proximo=request.path))
+        if u["papel"] != "admin":
+            return "Acesso restrito a administradores.", 403
+        return view(*args, **kwargs)
+
+    return wrapped
+
+
+@app.context_processor
+def _injetar_usuario():
+    return {"usuario_logado": usuario_atual(), "PAPEIS_LABEL": PAPEIS_LABEL}
 
 
 # ------------------------------------------------------- eventos/alarmes ---
@@ -148,6 +260,9 @@ def _monitorar_eventos(dvr_id: int):
         conn.close()
         if not dvr:
             log.info("monitor de eventos do DVR %s encerrado (inativo/removido)", dvr_id)
+            return
+        if dvr["tipo"] == "onvif":
+            log.info("monitor de eventos do DVR %s não iniciado (ONVIF ainda não suporta eventos)", dvr_id)
             return
         cliente = dvr_para_cliente(dvr)
         try:
@@ -189,7 +304,7 @@ def iniciar_monitoramento_eventos():
 def login_required(view):
     @wraps(view)
     def wrapped(*args, **kwargs):
-        if session.get("autenticado"):
+        if usuario_atual():
             return view(*args, **kwargs)
         return redirect(url_for("login", proximo=request.path))
 
@@ -226,8 +341,13 @@ def requer_api_key(view):
 def login():
     erro = None
     if request.method == "POST":
-        if request.form.get("usuario") == NEURASEG_USER and request.form.get("senha") == NEURASEG_PASS and NEURASEG_PASS:
-            session["autenticado"] = True
+        conn = get_conn()
+        u = conn.execute(
+            "SELECT * FROM usuarios WHERE usuario = ? AND ativo = 1", (request.form.get("usuario", "").strip(),)
+        ).fetchone()
+        conn.close()
+        if u and check_password_hash(u["senha_hash"], request.form.get("senha", "")):
+            session["usuario_id"] = u["id"]
             return redirect(request.args.get("proximo") or url_for("dashboard"))
         erro = "Usuário ou senha incorretos."
     return render_template("login.html", erro=erro)
@@ -244,9 +364,7 @@ def logout():
 @app.route("/")
 @login_required
 def dashboard():
-    conn = get_conn()
-    dvrs = conn.execute("SELECT * FROM dvrs ORDER BY cliente, nome").fetchall()
-    conn.close()
+    dvrs = dvrs_do_usuario(usuario_atual())
     return render_template("dashboard.html", dvrs=dvrs, secao="dashboard")
 
 
@@ -256,14 +374,14 @@ def _campo_bridge(nome):
 
 
 @app.route("/dvrs/novo", methods=["GET", "POST"])
-@login_required
+@requer_admin
 def dvr_novo():
     if request.method == "POST":
         conn = get_conn()
         conn.execute(
             """INSERT INTO dvrs (nome, cliente, host, porta_http, porta_rtsp, usuario, senha_cifrada, canais, ativo, criado_em,
-                                  bridge_host, bridge_porta_http, bridge_porta_rtsp)
-               VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?)""",
+                                  bridge_host, bridge_porta_http, bridge_porta_rtsp, tipo)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?)""",
             (
                 request.form["nome"].strip(),
                 request.form["cliente"].strip(),
@@ -277,6 +395,7 @@ def dvr_novo():
                 _campo_bridge("bridge_host"),
                 int(request.form["bridge_porta_http"]) if _campo_bridge("bridge_porta_http") else None,
                 int(request.form["bridge_porta_rtsp"]) if _campo_bridge("bridge_porta_rtsp") else None,
+                request.form.get("tipo", "dahua"),
             ),
         )
         novo_id = conn.execute("SELECT last_insert_rowid() AS id").fetchone()["id"]
@@ -289,7 +408,7 @@ def dvr_novo():
 
 
 @app.route("/dvrs/<int:dvr_id>/editar", methods=["GET", "POST"])
-@login_required
+@requer_admin
 def dvr_editar(dvr_id):
     conn = get_conn()
     dvr = conn.execute("SELECT * FROM dvrs WHERE id = ?", (dvr_id,)).fetchone()
@@ -301,7 +420,7 @@ def dvr_editar(dvr_id):
         senha_cifrada = cifrar(nova_senha) if nova_senha else dvr["senha_cifrada"]
         conn.execute(
             """UPDATE dvrs SET nome=?, cliente=?, host=?, porta_http=?, porta_rtsp=?, usuario=?,
-               senha_cifrada=?, canais=?, ativo=?, bridge_host=?, bridge_porta_http=?, bridge_porta_rtsp=? WHERE id=?""",
+               senha_cifrada=?, canais=?, ativo=?, bridge_host=?, bridge_porta_http=?, bridge_porta_rtsp=?, tipo=? WHERE id=?""",
             (
                 request.form["nome"].strip(),
                 request.form["cliente"].strip(),
@@ -315,6 +434,7 @@ def dvr_editar(dvr_id):
                 _campo_bridge("bridge_host"),
                 int(request.form["bridge_porta_http"]) if _campo_bridge("bridge_porta_http") else None,
                 int(request.form["bridge_porta_rtsp"]) if _campo_bridge("bridge_porta_rtsp") else None,
+                request.form.get("tipo", "dahua"),
                 dvr_id,
             ),
         )
@@ -328,7 +448,7 @@ def dvr_editar(dvr_id):
 
 
 @app.route("/dvrs/<int:dvr_id>/excluir", methods=["POST"])
-@login_required
+@requer_admin
 def dvr_excluir(dvr_id):
     conn = get_conn()
     conn.execute("DELETE FROM dvrs WHERE id = ?", (dvr_id,))
@@ -341,6 +461,8 @@ def dvr_excluir(dvr_id):
 @app.route("/dvrs/<int:dvr_id>")
 @login_required
 def dvr_detalhe(dvr_id):
+    if not dvr_acessivel(usuario_atual(), dvr_id):
+        return "Acesso negado a este dispositivo.", 403
     conn = get_conn()
     dvr = conn.execute("SELECT * FROM dvrs WHERE id = ?", (dvr_id,)).fetchone()
     eventos = conn.execute(
@@ -357,6 +479,8 @@ def dvr_detalhe(dvr_id):
 @app.route("/api/dvrs/<int:dvr_id>/status")
 @login_required
 def api_status(dvr_id):
+    if not dvr_acessivel(usuario_atual(), dvr_id):
+        return jsonify({"erro": "acesso negado"}), 403
     conn = get_conn()
     dvr = conn.execute("SELECT * FROM dvrs WHERE id = ?", (dvr_id,)).fetchone()
     conn.close()
@@ -376,6 +500,8 @@ def api_status(dvr_id):
 @app.route("/api/dvrs/<int:dvr_id>/storage")
 @login_required
 def api_storage(dvr_id):
+    if not dvr_acessivel(usuario_atual(), dvr_id):
+        return jsonify({"erro": "acesso negado"}), 403
     conn = get_conn()
     dvr = conn.execute("SELECT * FROM dvrs WHERE id = ?", (dvr_id,)).fetchone()
     conn.close()
@@ -391,6 +517,8 @@ def api_storage(dvr_id):
 @app.route("/dvrs/<int:dvr_id>/snapshot")
 @login_required
 def snapshot(dvr_id):
+    if not dvr_acessivel(usuario_atual(), dvr_id):
+        return "Acesso negado", 403
     canal = int(request.args.get("canal", 1))
     conn = get_conn()
     dvr = conn.execute("SELECT * FROM dvrs WHERE id = ?", (dvr_id,)).fetchone()
@@ -409,6 +537,11 @@ def snapshot(dvr_id):
 @app.route("/dvrs/<int:dvr_id>/reboot", methods=["POST"])
 @login_required
 def reboot(dvr_id):
+    usuario = usuario_atual()
+    if not dvr_acessivel(usuario, dvr_id):
+        return jsonify({"erro": "acesso negado"}), 403
+    if not papel_pode(usuario["papel"], "reboot"):
+        return jsonify({"erro": "seu perfil não tem permissão pra reiniciar dispositivos"}), 403
     conn = get_conn()
     dvr = conn.execute("SELECT * FROM dvrs WHERE id = ?", (dvr_id,)).fetchone()
     conn.close()
@@ -420,7 +553,7 @@ def reboot(dvr_id):
     except DahuaError as exc:
         registrar_evento(dvr_id, "reboot_falhou", str(exc))
         return jsonify({"ok": False, "erro": str(exc)}), 502
-    registrar_evento(dvr_id, "reboot", f"Disparado por {session.get('autenticado') and NEURASEG_USER}")
+    registrar_evento(dvr_id, "reboot", f"Disparado por {usuario['nome']}")
     return jsonify({"ok": True})
 
 
@@ -429,6 +562,9 @@ def reboot(dvr_id):
 @app.route("/dvrs/<int:dvr_id>/gravacoes")
 @login_required
 def gravacoes(dvr_id):
+    usuario = usuario_atual()
+    if not dvr_acessivel(usuario, dvr_id) or not papel_pode(usuario["papel"], "gravacoes"):
+        return "Acesso negado", 403
     conn = get_conn()
     dvr = conn.execute("SELECT * FROM dvrs WHERE id = ?", (dvr_id,)).fetchone()
     conn.close()
@@ -440,6 +576,9 @@ def gravacoes(dvr_id):
 @app.route("/api/dvrs/<int:dvr_id>/gravacoes")
 @login_required
 def api_gravacoes(dvr_id):
+    usuario = usuario_atual()
+    if not dvr_acessivel(usuario, dvr_id) or not papel_pode(usuario["papel"], "gravacoes"):
+        return jsonify({"erro": "acesso negado"}), 403
     canal = int(request.args.get("canal", 1))
     try:
         inicio = datetime.fromisoformat(request.args["inicio"])
@@ -464,6 +603,9 @@ def api_gravacoes(dvr_id):
 @app.route("/dvrs/<int:dvr_id>/gravacoes/assistir")
 @login_required
 def gravacoes_assistir(dvr_id):
+    usuario = usuario_atual()
+    if not dvr_acessivel(usuario, dvr_id) or not papel_pode(usuario["papel"], "gravacoes"):
+        return "Acesso negado", 403
     canal = int(request.args.get("canal", 1))
     # Diferente do live, a maioria dos DVRs Dahua/Intelbras só grava o
     # stream principal -- o substream (extra) costuma nem existir pra
@@ -484,7 +626,7 @@ def gravacoes_assistir(dvr_id):
     nome_path = f"dvr{dvr_id}ch{canal}play{int(inicio.timestamp())}{int(fim.timestamp())}sub{subtipo}"
     try:
         mediamtx.garantir_path(nome_path, cliente.url_rtsp_playback(canal, inicio, fim, subtipo=subtipo))
-    except mediamtx.MediaMtxError as exc:
+    except (mediamtx.MediaMtxError, DahuaError) as exc:
         return f"Não foi possível preparar a reprodução: {exc}", 502
     return render_template(
         "live.html", dvr=dvr, canal=canal, qualidade=qualidade, gravacao=True,
@@ -500,6 +642,9 @@ def gravacoes_baixar(dvr_id):
     """Baixa um TRECHO da gravação (não precisa ser o arquivo inteiro):
     reconecta no DVR via RTSP de playback e remuxa pra MP4 na hora,
     direto pro navegador, sem guardar nada em disco na VPS."""
+    usuario = usuario_atual()
+    if not dvr_acessivel(usuario, dvr_id) or not papel_pode(usuario["papel"], "gravacoes"):
+        return "Acesso negado", 403
     canal = int(request.args.get("canal", 1))
     qualidade = request.args.get("qualidade", "principal")
     subtipo = 0 if qualidade == "principal" else 1
@@ -549,6 +694,9 @@ def gravacoes_baixar_arquivo(dvr_id):
     """Baixa o arquivo original (.dav) completo, exatamente como está
     gravado no DVR -- mais rápido que remuxar (não precisa reprocessar),
     mas abre só em player que entenda .dav (ex: VLC)."""
+    usuario = usuario_atual()
+    if not dvr_acessivel(usuario, dvr_id) or not papel_pode(usuario["papel"], "gravacoes"):
+        return "Acesso negado", 403
     caminho = request.args.get("filepath", "")
     if not caminho.startswith("/"):
         return "Caminho inválido", 400
@@ -589,6 +737,9 @@ def live_canal(dvr_id, canal):
     qualquer navegador. ?qualidade=principal usa o stream cheio -- maior
     resolução, mas em muitos DVRs Dahua/Intelbras vem em H265, que boa
     parte dos navegadores (Chrome, Firefox) não decodifica via HLS."""
+    usuario = usuario_atual()
+    if not dvr_acessivel(usuario, dvr_id) or not papel_pode(usuario["papel"], "live"):
+        return "Acesso negado", 403
     qualidade = request.args.get("qualidade", "extra")
     subtipo = 0 if qualidade == "principal" else 1
     conn = get_conn()
@@ -600,7 +751,7 @@ def live_canal(dvr_id, canal):
     nome_path = f"dvr{dvr_id}ch{canal}sub{subtipo}"
     try:
         mediamtx.garantir_path(nome_path, cliente.url_rtsp(canal, subtipo=subtipo))
-    except mediamtx.MediaMtxError as exc:
+    except (mediamtx.MediaMtxError, DahuaError) as exc:
         return f"Não foi possível preparar o live view: {exc}", 502
     return render_template(
         "live.html", dvr=dvr, canal=canal, qualidade=qualidade,
@@ -622,6 +773,9 @@ def live_hls_proxy(subpath):
     define -- e deixar o PRÓPRIO navegador seguir os redirects (não
     resolver por baixo dos panos aqui), senão o cookie novo se perde no
     meio do caminho."""
+    casa = re.match(r"dvr(\d+)ch", subpath)
+    if casa and not dvr_acessivel(usuario_atual(), int(casa.group(1))):
+        return "Acesso negado", 403
     url = f"{mediamtx.HLS_BASE_URL}/{subpath}"
     if request.query_string:
         url += "?" + request.query_string.decode()
@@ -661,7 +815,7 @@ def live_hls_proxy(subpath):
 # --------------------------------------------------------------- scan/lote ---
 
 @app.route("/scan", methods=["GET", "POST"])
-@login_required
+@requer_admin
 def scan_rede():
     resultados = None
     erro = None
@@ -678,7 +832,7 @@ def scan_rede():
 
 
 @app.route("/senha-lote", methods=["GET", "POST"])
-@login_required
+@requer_admin
 def senha_lote():
     resultado = None
     if request.method == "POST":
@@ -711,14 +865,34 @@ def senha_lote():
 
 # ------------------------------------------------------------- eventos UI ---
 
+def _filtro_dvrs_usuario_sql(usuario):
+    """Retorna (fragmento_sql, params) pra restringir uma query por
+    eventos_alarme.dvr_id aos DVRs que o usuário pode ver -- vazio/sem
+    filtro pra admin."""
+    if usuario["papel"] == "admin":
+        return "", []
+    conn = get_conn()
+    ids = [r["dvr_id"] for r in conn.execute("SELECT dvr_id FROM usuario_dvrs WHERE usuario_id = ?", (usuario["id"],))]
+    conn.close()
+    if not ids:
+        return " AND 0", []
+    return f" AND ea.dvr_id IN ({','.join('?' * len(ids))})", ids
+
+
 @app.route("/eventos")
 @login_required
 def eventos():
+    usuario = usuario_atual()
+    if not papel_pode(usuario["papel"], "eventos"):
+        return "Acesso negado", 403
+    filtro, params = _filtro_dvrs_usuario_sql(usuario)
     conn = get_conn()
     linhas = conn.execute(
-        """SELECT ea.*, d.nome AS dvr_nome FROM eventos_alarme ea
+        f"""SELECT ea.*, d.nome AS dvr_nome FROM eventos_alarme ea
            JOIN dvrs d ON d.id = ea.dvr_id
-           ORDER BY ea.id DESC LIMIT 200"""
+           WHERE 1=1 {filtro}
+           ORDER BY ea.id DESC LIMIT 200""",
+        params,
     ).fetchall()
     conn.close()
     return render_template("eventos.html", eventos=linhas, secao="eventos")
@@ -727,14 +901,18 @@ def eventos():
 @app.route("/api/eventos")
 @login_required
 def api_eventos():
+    usuario = usuario_atual()
+    if not papel_pode(usuario["papel"], "eventos"):
+        return jsonify({"erro": "acesso negado"}), 403
     desde_id = int(request.args.get("desde_id", 0))
+    filtro, params = _filtro_dvrs_usuario_sql(usuario)
     conn = get_conn()
     linhas = conn.execute(
-        """SELECT ea.*, d.nome AS dvr_nome FROM eventos_alarme ea
+        f"""SELECT ea.*, d.nome AS dvr_nome FROM eventos_alarme ea
            JOIN dvrs d ON d.id = ea.dvr_id
-           WHERE ea.id > ?
+           WHERE ea.id > ? {filtro}
            ORDER BY ea.id DESC LIMIT 200""",
-        (desde_id,),
+        [desde_id] + params,
     ).fetchall()
     conn.close()
     return jsonify([dict(r) for r in linhas])
@@ -743,7 +921,7 @@ def api_eventos():
 # ---------------------------------------------------------------- API key ---
 
 @app.route("/api-chaves", methods=["GET", "POST"])
-@login_required
+@requer_admin
 def api_chaves():
     token_novo = None
     if request.method == "POST":
@@ -763,7 +941,7 @@ def api_chaves():
 
 
 @app.route("/api-chaves/<int:chave_id>/revogar", methods=["POST"])
-@login_required
+@requer_admin
 def api_chave_revogar(chave_id):
     conn = get_conn()
     conn.execute("DELETE FROM api_chaves WHERE id = ?", (chave_id,))
@@ -806,6 +984,108 @@ def api_v1_eventos():
     ).fetchall()
     conn.close()
     return jsonify([dict(r) for r in linhas])
+
+
+# -------------------------------------------------------------- usuários ---
+
+@app.route("/usuarios")
+@requer_admin
+def usuarios():
+    conn = get_conn()
+    linhas = conn.execute("SELECT * FROM usuarios ORDER BY nome").fetchall()
+    conn.close()
+    return render_template("usuarios.html", usuarios=linhas, secao="usuarios")
+
+
+@app.route("/usuarios/novo", methods=["GET", "POST"])
+@requer_admin
+def usuario_novo():
+    erro = None
+    if request.method == "POST":
+        nome = request.form.get("nome", "").strip()
+        login_usuario = request.form.get("usuario", "").strip()
+        senha = request.form.get("senha", "")
+        papel = request.form.get("papel", "operador")
+        if papel not in PERMISSOES_PAPEL:
+            papel = "operador"
+        conn = get_conn()
+        try:
+            conn.execute(
+                "INSERT INTO usuarios (nome, usuario, senha_hash, papel, ativo, criado_em) VALUES (?, ?, ?, ?, 1, ?)",
+                (nome, login_usuario, generate_password_hash(senha), papel, datetime.now().isoformat()),
+            )
+            novo_id = conn.execute("SELECT last_insert_rowid() AS id").fetchone()["id"]
+            for dvr_id in request.form.getlist("dvr_id"):
+                conn.execute("INSERT INTO usuario_dvrs (usuario_id, dvr_id) VALUES (?, ?)", (novo_id, dvr_id))
+            conn.commit()
+            conn.close()
+            return redirect(url_for("usuarios"))
+        except sqlite3.IntegrityError:
+            conn.close()
+            erro = f'Já existe um usuário com o login "{login_usuario}".'
+    conn = get_conn()
+    dvrs = conn.execute("SELECT * FROM dvrs ORDER BY cliente, nome").fetchall()
+    conn.close()
+    return render_template("usuario_form.html", usuario=None, dvrs=dvrs, dvrs_selecionados=set(), erro=erro, secao="usuarios")
+
+
+@app.route("/usuarios/<int:usuario_id>/editar", methods=["GET", "POST"])
+@requer_admin
+def usuario_editar(usuario_id):
+    conn = get_conn()
+    alvo = conn.execute("SELECT * FROM usuarios WHERE id = ?", (usuario_id,)).fetchone()
+    if not alvo:
+        conn.close()
+        return "Usuário não encontrado", 404
+    erro = None
+    if request.method == "POST":
+        nome = request.form.get("nome", "").strip()
+        papel = request.form.get("papel", "operador")
+        if papel not in PERMISSOES_PAPEL:
+            papel = "operador"
+        nova_senha = request.form.get("senha", "")
+        ativo = 1 if request.form.get("ativo") else 0
+        if alvo["papel"] == "admin" and papel != "admin":
+            total_admins = conn.execute("SELECT COUNT(*) AS n FROM usuarios WHERE papel = 'admin' AND ativo = 1").fetchone()["n"]
+            if total_admins <= 1:
+                erro = "Esse é o único administrador ativo -- não dá pra tirar o papel de admin dele."
+        if not erro:
+            if nova_senha:
+                conn.execute(
+                    "UPDATE usuarios SET nome=?, papel=?, ativo=?, senha_hash=? WHERE id=?",
+                    (nome, papel, ativo, generate_password_hash(nova_senha), usuario_id),
+                )
+            else:
+                conn.execute("UPDATE usuarios SET nome=?, papel=?, ativo=? WHERE id=?", (nome, papel, ativo, usuario_id))
+            conn.execute("DELETE FROM usuario_dvrs WHERE usuario_id = ?", (usuario_id,))
+            for dvr_id in request.form.getlist("dvr_id"):
+                conn.execute("INSERT INTO usuario_dvrs (usuario_id, dvr_id) VALUES (?, ?)", (usuario_id, dvr_id))
+            conn.commit()
+            conn.close()
+            return redirect(url_for("usuarios"))
+    dvrs = conn.execute("SELECT * FROM dvrs ORDER BY cliente, nome").fetchall()
+    selecionados = {r["dvr_id"] for r in conn.execute("SELECT dvr_id FROM usuario_dvrs WHERE usuario_id = ?", (usuario_id,))}
+    conn.close()
+    return render_template(
+        "usuario_form.html", usuario=alvo, dvrs=dvrs, dvrs_selecionados=selecionados, erro=erro, secao="usuarios"
+    )
+
+
+@app.route("/usuarios/<int:usuario_id>/excluir", methods=["POST"])
+@requer_admin
+def usuario_excluir(usuario_id):
+    conn = get_conn()
+    alvo = conn.execute("SELECT * FROM usuarios WHERE id = ?", (usuario_id,)).fetchone()
+    if alvo and alvo["papel"] == "admin":
+        total_admins = conn.execute("SELECT COUNT(*) AS n FROM usuarios WHERE papel = 'admin' AND ativo = 1").fetchone()["n"]
+        if total_admins <= 1:
+            conn.close()
+            return "Esse é o único administrador -- não dá pra excluir.", 400
+    conn.execute("DELETE FROM usuarios WHERE id = ?", (usuario_id,))
+    conn.execute("DELETE FROM usuario_dvrs WHERE usuario_id = ?", (usuario_id,))
+    conn.commit()
+    conn.close()
+    return redirect(url_for("usuarios"))
 
 
 init_db()

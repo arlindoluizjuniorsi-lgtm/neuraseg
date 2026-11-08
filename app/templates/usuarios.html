@@ -1,0 +1,22 @@
+{% extends "base.html" %}
+{% block titulo %}Usuários{% endblock %}
+{% block topbar_acoes %}
+  <a class="btn" href="{{ url_for('usuario_novo') }}">＋ Novo usuário</a>
+{% endblock %}
+
+{% block content %}
+<div class="card" style="padding:0;">
+  <table>
+    <tr><th>Nome</th><th>Login</th><th>Papel</th><th>Status</th><th></th></tr>
+    {% for u in usuarios %}
+    <tr>
+      <td>{{ u.nome }}</td>
+      <td>{{ u.usuario }}</td>
+      <td>{{ PAPEIS_LABEL.get(u.papel, u.papel) }}</td>
+      <td><span class="badge {{ 'badge-ok' if u.ativo else 'badge-neutro' }}">{{ 'ativo' if u.ativo else 'inativo' }}</span></td>
+      <td><a class="btn-secundario" style="padding:5px 12px; font-size:12px;" href="{{ url_for('usuario_editar', usuario_id=u.id) }}">Editar</a></td>
+    </tr>
+    {% endfor %}
+  </table>
+</div>
+{% endblock %}

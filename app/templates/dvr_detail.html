@@ -2,9 +2,15 @@
 {% block titulo %}{{ dvr.nome }}{% endblock %}
 {% block subtitulo %}<div class="sub">{{ dvr.cliente }} — {{ dvr.host }}:{{ dvr.porta_http }}</div>{% endblock %}
 {% block topbar_acoes %}
+  {% if usuario_logado and usuario_logado.papel in ('admin', 'operador') %}
   <a class="btn-secundario" href="{{ url_for('gravacoes', dvr_id=dvr.id) }}">📼 Gravações</a>
+  {% endif %}
+  {% if usuario_logado and usuario_logado.papel == 'admin' %}
   <a class="btn-secundario" href="{{ url_for('dvr_editar', dvr_id=dvr.id) }}">Editar</a>
+  {% endif %}
+  {% if usuario_logado and usuario_logado.papel in ('admin', 'tecnico') %}
   <button class="btn-secundario btn-perigo" onclick="reiniciarDvr()">Reiniciar</button>
+  {% endif %}
 {% endblock %}
 
 {% block content %}
