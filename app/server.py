@@ -57,9 +57,16 @@ def init_db():
             senha_cifrada TEXT NOT NULL,
             canais INTEGER NOT NULL DEFAULT 4,
             ativo INTEGER NOT NULL DEFAULT 1,
-            criado_em TEXT NOT NULL
+            criado_em TEXT NOT NULL,
+            bridge_host TEXT,
+            bridge_porta_http INTEGER,
+            bridge_porta_rtsp INTEGER
         )"""
     )
+    colunas = {r["name"] for r in conn.execute("PRAGMA table_info(dvrs)")}
+    for coluna, tipo in (("bridge_host", "TEXT"), ("bridge_porta_http", "INTEGER"), ("bridge_porta_rtsp", "INTEGER")):
+        if coluna not in colunas:
+            conn.execute(f"ALTER TABLE dvrs ADD COLUMN {coluna} {tipo}")
     conn.execute(
         """CREATE TABLE IF NOT EXISTS eventos (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -84,10 +91,17 @@ def registrar_evento(dvr_id: int, tipo: str, detalhe: str = ""):
 
 
 def dvr_para_cliente(row: sqlite3.Row) -> DahuaClient:
+    """Quando o DVR fica atrás de uma VPN (bridge_host preenchido), falamos
+    com a porta redirecionada no PC-ponte em vez do host/porta reais do
+    DVR -- tudo isso fica transparente pro resto do código, que só pede
+    um DahuaClient e não precisa saber se existe bridge ou não."""
+    host = row["bridge_host"] or row["host"]
+    porta_http = row["bridge_porta_http"] or row["porta_http"]
+    porta_rtsp = row["bridge_porta_rtsp"] or row["porta_rtsp"]
     return DahuaClient(
-        host=row["host"],
-        porta_http=row["porta_http"],
-        porta_rtsp=row["porta_rtsp"],
+        host=host,
+        porta_http=porta_http,
+        porta_rtsp=porta_rtsp,
         usuario=row["usuario"],
         senha=decifrar(row["senha_cifrada"]),
     )
@@ -133,14 +147,20 @@ def dashboard():
     return render_template("dashboard.html", dvrs=dvrs)
 
 
+def _campo_bridge(nome):
+    valor = request.form.get(nome, "").strip()
+    return valor or None
+
+
 @app.route("/dvrs/novo", methods=["GET", "POST"])
 @login_required
 def dvr_novo():
     if request.method == "POST":
         conn = get_conn()
         conn.execute(
-            """INSERT INTO dvrs (nome, cliente, host, porta_http, porta_rtsp, usuario, senha_cifrada, canais, ativo, criado_em)
-               VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, ?)""",
+            """INSERT INTO dvrs (nome, cliente, host, porta_http, porta_rtsp, usuario, senha_cifrada, canais, ativo, criado_em,
+                                  bridge_host, bridge_porta_http, bridge_porta_rtsp)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?)""",
             (
                 request.form["nome"].strip(),
                 request.form["cliente"].strip(),
@@ -151,6 +171,9 @@ def dvr_novo():
                 cifrar(request.form["senha"]),
                 int(request.form.get("canais") or 4),
                 datetime.now().isoformat(),
+                _campo_bridge("bridge_host"),
+                int(request.form["bridge_porta_http"]) if _campo_bridge("bridge_porta_http") else None,
+                int(request.form["bridge_porta_rtsp"]) if _campo_bridge("bridge_porta_rtsp") else None,
             ),
         )
         conn.commit()
@@ -172,7 +195,7 @@ def dvr_editar(dvr_id):
         senha_cifrada = cifrar(nova_senha) if nova_senha else dvr["senha_cifrada"]
         conn.execute(
             """UPDATE dvrs SET nome=?, cliente=?, host=?, porta_http=?, porta_rtsp=?, usuario=?,
-               senha_cifrada=?, canais=?, ativo=? WHERE id=?""",
+               senha_cifrada=?, canais=?, ativo=?, bridge_host=?, bridge_porta_http=?, bridge_porta_rtsp=? WHERE id=?""",
             (
                 request.form["nome"].strip(),
                 request.form["cliente"].strip(),
@@ -183,6 +206,9 @@ def dvr_editar(dvr_id):
                 senha_cifrada,
                 int(request.form.get("canais") or 4),
                 1 if request.form.get("ativo") else 0,
+                _campo_bridge("bridge_host"),
+                int(request.form["bridge_porta_http"]) if _campo_bridge("bridge_porta_http") else None,
+                int(request.form["bridge_porta_rtsp"]) if _campo_bridge("bridge_porta_rtsp") else None,
                 dvr_id,
             ),
         )
@@ -306,7 +332,11 @@ def live_canal(dvr_id, canal):
     cliente = dvr_para_cliente(dvr)
     nome_path = f"dvr{dvr_id}ch{canal}"
     try:
-        mediamtx.garantir_path(nome_path, cliente.url_rtsp(canal))
+        # subtipo=1 pede o substream (menor resolução/bitrate) em vez do
+        # principal -- na maioria dos DVRs Dahua/Intelbras o principal vem
+        # em H265, que o navegador não decodifica; o substream normalmente
+        # vem em H264, que funciona em qualquer navegador.
+        mediamtx.garantir_path(nome_path, cliente.url_rtsp(canal, subtipo=1))
     except mediamtx.MediaMtxError as exc:
         return f"Não foi possível preparar o live view: {exc}", 502
     return render_template("live.html", dvr=dvr, canal=canal, path_hls=f"/live-hls/{nome_path}/index.m3u8")

@@ -11,8 +11,8 @@ apiAddress: 127.0.0.1:9997
 
 hls: yes
 hlsAddress: 127.0.0.1:8888
-hlsAllowOrigins: '*'
-hlsVariant: lowLatency
+hlsAllowOrigins: ['*']
+hlsVariant: mpegts
 hlsSegmentCount: 7
 
 rtsp: no

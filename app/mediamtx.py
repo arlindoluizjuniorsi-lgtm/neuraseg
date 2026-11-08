@@ -24,6 +24,11 @@ def garantir_path(nome: str, url_rtsp: str) -> None:
         "sourceOnDemand": True,
         "sourceOnDemandStartTimeout": "10s",
         "sourceOnDemandCloseAfter": "30s",
+        # Força TCP em vez de UDP pro RTP/RTCP: quando o DVR está atrás da
+        # ponte VPN (netsh portproxy), só a porta TCP é redirecionada --
+        # UDP não tem como ser relayado do mesmo jeito, e o stream nunca
+        # chegaria.
+        "rtspTransport": "tcp",
     }
     try:
         resp = requests.post(f"{API_BASE_URL}/v3/config/paths/add/{nome}", json=config, timeout=5)

@@ -80,18 +80,43 @@ class DahuaClient:
         return texto.split("=", 1)[1].strip() if "=" in texto else None
 
     def status_storage(self) -> list[dict]:
-        """storageDevice.cgi?action=getDeviceAllInfo -- status de cada HD (normal/erro/sem_disco)."""
+        """storageDevice.cgi?action=getDeviceAllInfo -- status de cada HD físico
+        (normal/erro/sem_disco). Formato real da resposta (varia por firmware,
+        esse aqui tem o prefixo 'list.'):
+            list.info[0].Name=/dev/sda
+            list.info[0].State=Success
+            list.info[0].Detail[0].TotalBytes=...
+            list.info[0].Detail[0].UsedBytes=...
+        Cada disco físico pode aparecer particionado em vários Detail[] --
+        somamos tudo pra mostrar a capacidade total do disco."""
         resp = self._get("/cgi-bin/storageDevice.cgi", params={"action": "getDeviceAllInfo"})
         dados = self._parse_kv(resp.text)
         discos = {}
         for chave, valor in dados.items():
-            # formato: info[0].State, info[0].Capacity, info[0].UsedBytes...
-            if not chave.startswith("info["):
+            if ".info[" not in chave:
                 continue
-            idx = chave.split("[", 1)[1].split("]", 1)[0]
-            campo = chave.split("].", 1)[1] if "]." in chave else chave
-            discos.setdefault(idx, {})[campo] = valor
-        return list(discos.values())
+            resto = chave.split(".info[", 1)[1]
+            idx, resto = resto.split("]", 1)
+            resto = resto.lstrip(".")
+            disco = discos.setdefault(idx, {"total_bytes": 0.0, "usado_bytes": 0.0})
+            if resto.startswith("Detail["):
+                campo = resto.split("].", 1)[1] if "]." in resto else None
+                if campo == "TotalBytes":
+                    disco["total_bytes"] += float(valor)
+                elif campo == "UsedBytes":
+                    disco["usado_bytes"] += float(valor)
+            elif resto in ("Name", "State", "HealthDataFlag"):
+                disco[resto] = valor
+        GB = 1024 ** 3
+        return [
+            {
+                "Name": d.get("Name", "?"),
+                "State": d.get("State", "?"),
+                "Capacity": f"{d['total_bytes'] / GB:.0f} GB",
+                "UsedBytes": f"{d['usado_bytes'] / GB:.0f} GB",
+            }
+            for d in discos.values()
+        ]
 
     def checar_online(self) -> tuple[bool, str]:
         """Checagem rápida e barata de 'o DVR está respondendo?' pro dashboard.
@@ -99,7 +124,16 @@ class DahuaClient:
         da falha se offline."""
         try:
             info = self.info_sistema()
-            modelo = info.get("deviceType") or info.get("DeviceType") or "desconhecido"
+            # O conjunto de campos devolvido varia por modelo/firmware --
+            # alguns mandam deviceType, outros só updateSerial (que já
+            # identifica o modelo, ex: "iMHDX3004") ou serialNumber.
+            modelo = (
+                info.get("deviceType")
+                or info.get("DeviceType")
+                or info.get("updateSerial")
+                or info.get("serialNumber")
+                or "sem identificação do modelo"
+            )
             return True, modelo
         except DahuaError as exc:
             return False, str(exc)

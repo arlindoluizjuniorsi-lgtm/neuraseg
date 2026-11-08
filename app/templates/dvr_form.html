@@ -63,6 +63,21 @@
     <input type="number" name="canais" value="{{ dvr.canais if dvr else 4 }}" required>
     <div class="dica">Usado só pra montar a grade de canais na tela — não é lido automaticamente do DVR.</div>
 
+    <label style="margin-top:22px; border-top:1px solid var(--border); padding-top:16px;">Ponte VPN (opcional)</label>
+    <div class="dica">Preencha só se esse DVR está numa rede que a VPS não alcança direto (ex: rede de casa, via WireGuard). Nesse caso o NeuraSeg fala com a porta redirecionada no PC-ponte, não direto com o DVR.</div>
+    <div class="linha2">
+      <div>
+        <label>IP do PC-ponte (túnel)</label>
+        <input type="text" name="bridge_host" value="{{ dvr.bridge_host if dvr and dvr.bridge_host else '' }}" placeholder="10.91.0.2">
+      </div>
+      <div>
+        <label>Porta redirecionada (CGI)</label>
+        <input type="number" name="bridge_porta_http" value="{{ dvr.bridge_porta_http if dvr and dvr.bridge_porta_http else '' }}" placeholder="18080">
+      </div>
+    </div>
+    <label>Porta redirecionada (RTSP)</label>
+    <input type="number" name="bridge_porta_rtsp" value="{{ dvr.bridge_porta_rtsp if dvr and dvr.bridge_porta_rtsp else '' }}" placeholder="15540">
+
     {% if dvr %}
     <div class="checkbox">
       <input type="checkbox" name="ativo" id="ativo" {{ 'checked' if dvr.ativo }}>

@@ -58,7 +58,7 @@
   <div class="canais">
     {% for i in range(1, dvr.canais + 1) %}
     <div class="canal">
-      <img src="{{ url_for('snapshot', dvr_id=dvr.id, canal=i) }}?_={{ range(1,99999) | random }}"
+      <img src="{{ url_for('snapshot', dvr_id=dvr.id, canal=i) }}&_={{ range(1,99999) | random }}"
            onclick="window.location.href='{{ url_for('live_canal', dvr_id=dvr.id, canal=i) }}'"
            onerror="this.src='data:image/svg+xml;utf8,<svg xmlns=%22http://www.w3.org/2000/svg%22 width=%2216%22 height=%229%22></svg>'; this.style.opacity=0.3;">
       <div class="legenda">
