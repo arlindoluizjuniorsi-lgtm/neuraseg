@@ -1,9 +1,10 @@
 {% extends "base.html" %}
+{% from "_icons.html" import icon %}
 {% block titulo %}Dispositivos{% endblock %}
 {% block subtitulo %}<div class="sub">{{ dvrs|length }} cadastrado(s)</div>{% endblock %}
 {% block topbar_acoes %}
   {% if usuario_logado and usuario_logado.papel == 'admin' %}
-  <a class="btn" href="{{ url_for('dvr_novo') }}">＋ Novo dispositivo</a>
+  <a class="btn" href="{{ url_for('dvr_novo') }}">{{ icon('plus', 14) }} Novo dispositivo</a>
   {% endif %}
 {% endblock %}
 
@@ -30,7 +31,7 @@
     <div class="dvr-card-acoes">
       <a class="btn-secundario" href="{{ url_for('dvr_detalhe', dvr_id=dvr.id) }}">Ver canais</a>
       {% if usuario_logado.papel in ('admin', 'operador', 'tecnico') %}
-      <a class="btn-secundario" href="{{ url_for('dvr_live_grade', dvr_id=dvr.id) }}">▦ Grade ao vivo</a>
+      <a class="btn-secundario" href="{{ url_for('dvr_live_grade', dvr_id=dvr.id) }}">{{ icon('grid', 14) }} Grade ao vivo</a>
       {% endif %}
       {% if usuario_logado.papel in ('admin', 'operador') %}
       <a class="btn-secundario" href="{{ url_for('gravacoes', dvr_id=dvr.id) }}">Gravações</a>

@@ -1,7 +1,8 @@
 {% extends "base.html" %}
+{% from "_icons.html" import icon %}
 {% block titulo %}Usuários{% endblock %}
 {% block topbar_acoes %}
-  <a class="btn" href="{{ url_for('usuario_novo') }}">＋ Novo usuário</a>
+  <a class="btn" href="{{ url_for('usuario_novo') }}">{{ icon('plus', 14) }} Novo usuário</a>
 {% endblock %}
 
 {% block content %}

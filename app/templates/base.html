@@ -1,3 +1,4 @@
+{% from "_icons.html" import icon %}
 <!DOCTYPE html>
 <html lang="pt-br">
 <head>
@@ -83,18 +84,22 @@
   }
   nav.menu a:hover { background: var(--card); color: var(--text); }
   nav.menu a.ativo { background: var(--gradiente-accent); color: #fff; font-weight: 700; box-shadow: 0 2px 10px rgba(255,122,0,.25); }
-  nav.menu .icone { width: 18px; text-align: center; opacity: .9; flex-shrink: 0; }
+  nav.menu .icone { width: 18px; display: inline-flex; align-items: center; justify-content: center; opacity: .9; flex-shrink: 0; }
   .sidebar-rodape { padding: 14px 20px; border-top: 1px solid var(--border); }
-  .sidebar-rodape a { font-size: 12.5px; color: var(--text-dim2); text-decoration: none; }
-  .sidebar-rodape a:hover { color: var(--text-dim); }
+  .sidebar-rodape a.link-sair {
+    font-size: 12.5px; color: var(--text-dim2); text-decoration: none; display: flex; align-items: center; gap: 8px;
+    padding: 6px 2px;
+  }
+  .sidebar-rodape a.link-sair:hover { color: var(--off); }
   .sidebar-toggle {
     width: 100%; background: none; border: none; color: var(--text-dim); cursor: pointer;
-    padding: 10px 20px; text-align: left; font-size: 12px; display: flex; align-items: center; gap: 8px;
+    padding: 10px 2px; text-align: left; font-size: 12px; display: flex; align-items: center; gap: 8px;
   }
   .sidebar-toggle:hover { color: var(--text); }
   .tema-toggle {
     background: var(--card); border: 1px solid var(--border); color: var(--text-dim); cursor: pointer;
-    border-radius: 7px; padding: 6px 9px; font-size: 13px; margin-bottom: 8px; width: 100%;
+    border-radius: 7px; padding: 7px 9px; font-size: 12.5px; margin-bottom: 4px; width: 100%;
+    display: flex; align-items: center; gap: 8px;
   }
   .tema-toggle:hover { color: var(--text); }
 
@@ -102,21 +107,49 @@
   .sidebar.recolhida { width: 64px; }
   .sidebar.recolhida .marca-texto, .sidebar.recolhida nav.menu a .rotulo,
   .sidebar.recolhida .sidebar-rodape-info, .sidebar.recolhida .sidebar-toggle span.rotulo,
-  .sidebar.recolhida .tema-toggle span.rotulo { display: none; }
+  .sidebar.recolhida .tema-toggle span.rotulo, .sidebar.recolhida .link-sair span.rotulo { display: none; }
   .sidebar.recolhida .marca { justify-content: center; padding: 20px 10px 16px; }
   .sidebar.recolhida nav.menu a { justify-content: center; padding: 10px; }
   .sidebar.recolhida .sidebar-rodape { display: flex; flex-direction: column; align-items: center; }
-  .sidebar.recolhida .sidebar-toggle { justify-content: center; padding: 10px; }
+  .sidebar.recolhida .sidebar-toggle, .sidebar.recolhida .tema-toggle, .sidebar.recolhida .link-sair { justify-content: center; padding: 10px; }
 
   /* ---- área principal ---- */
   .principal { flex: 1; min-width: 0; }
   .topbar {
     padding: 16px 28px; border-bottom: 1px solid var(--border); display: flex;
     justify-content: space-between; align-items: center; background: var(--bg);
-    position: sticky; top: 0; z-index: 5;
+    position: sticky; top: 0; z-index: 5; gap: 16px; overflow: hidden;
   }
-  .topbar h1 { font-size: 17px; margin: 0; font-weight: 600; }
+  .topbar-corner {
+    position: absolute; top: -40%; right: -4%; width: 220px; height: 220px; pointer-events: none;
+    background: radial-gradient(circle, rgba(255,138,26,.14), transparent 70%);
+  }
+  .topbar h1 { font-size: 17px; margin: 0; font-weight: 700; letter-spacing: -0.01em; }
   .topbar .sub { font-size: 12.5px; color: var(--text-dim); margin-top: 2px; }
+  .topbar-esquerda { flex-shrink: 0; }
+  .topbar-centro {
+    display: flex; align-items: center; gap: 12px; font-size: 12.5px; color: var(--text-dim);
+    background: var(--card); border: 1px solid var(--border); padding: 7px 16px; border-radius: 999px;
+    flex: 1; justify-content: center; max-width: 320px; margin: 0 auto;
+  }
+  .status-sistema { display: flex; align-items: center; gap: 7px; color: var(--ok); font-weight: 600; white-space: nowrap; }
+  .pulso { width: 7px; height: 7px; border-radius: 50%; background: var(--ok); box-shadow: 0 0 0 0 rgba(46,204,113,.6);
+           animation: pulso 2s infinite; }
+  @keyframes pulso {
+    0% { box-shadow: 0 0 0 0 rgba(46,204,113,.5); }
+    70% { box-shadow: 0 0 0 7px rgba(46,204,113,0); }
+    100% { box-shadow: 0 0 0 0 rgba(46,204,113,0); }
+  }
+  .separador-topbar { color: var(--border); }
+  .relogio-topo { display: flex; align-items: center; gap: 6px; white-space: nowrap; }
+  .topbar-direita { display: flex; align-items: center; gap: 10px; flex-shrink: 0; }
+  .icone-topbar {
+    width: 36px; height: 36px; border-radius: 10px; display: flex; align-items: center; justify-content: center;
+    color: var(--text-dim); background: var(--card); border: 1px solid var(--border); text-decoration: none;
+  }
+  .icone-topbar:hover { color: var(--accent); border-color: var(--accent); }
+  .icone-inline { display: inline-flex; vertical-align: middle; }
+  @media (max-width: 900px) { .topbar-centro { display: none; } }
   .conteudo { padding: 24px 28px; max-width: 1200px; }
 
   /* ---- componentes reutilizáveis ---- */
@@ -184,34 +217,34 @@
     </div>
     <nav class="menu">
       <a href="{{ url_for('dashboard') }}" class="{{ 'ativo' if secao == 'home' }}" title="Visão geral">
-        <span class="icone">⌂</span><span class="rotulo">Visão geral</span>
+        <span class="icone">{{ icon('home') }}</span><span class="rotulo">Visão geral</span>
       </a>
       <a href="{{ url_for('dispositivos') }}" class="{{ 'ativo' if secao == 'dispositivos' }}" title="Dispositivos">
-        <span class="icone">▦</span><span class="rotulo">Dispositivos</span>
+        <span class="icone">{{ icon('grid') }}</span><span class="rotulo">Dispositivos</span>
       </a>
       <a href="{{ url_for('mosaico') }}" class="{{ 'ativo' if secao == 'mosaico' }}" title="Mosaico ao vivo">
-        <span class="icone">🖥</span><span class="rotulo">Mosaico</span>
+        <span class="icone">{{ icon('monitor') }}</span><span class="rotulo">Mosaico</span>
       </a>
       {% if usuario_logado and usuario_logado.papel != 'tecnico' %}
       <a href="{{ url_for('eventos') }}" class="{{ 'ativo' if secao == 'eventos' }}" title="Eventos">
-        <span class="icone">⚠</span><span class="rotulo">Eventos</span>
+        <span class="icone">{{ icon('alert') }}</span><span class="rotulo">Eventos</span>
       </a>
       {% endif %}
       {% if usuario_logado and usuario_logado.papel == 'admin' %}
       <a href="{{ url_for('scan_rede') }}" class="{{ 'ativo' if secao == 'scan' }}" title="Escanear rede">
-        <span class="icone">🔎</span><span class="rotulo">Escanear rede</span>
+        <span class="icone">{{ icon('search') }}</span><span class="rotulo">Escanear rede</span>
       </a>
       <a href="{{ url_for('senha_lote') }}" class="{{ 'ativo' if secao == 'senha_lote' }}" title="Senha em lote">
-        <span class="icone">🔑</span><span class="rotulo">Senha em lote</span>
+        <span class="icone">{{ icon('key') }}</span><span class="rotulo">Senha em lote</span>
       </a>
       <a href="{{ url_for('api_chaves') }}" class="{{ 'ativo' if secao == 'api' }}" title="API">
-        <span class="icone">⚙</span><span class="rotulo">API</span>
+        <span class="icone">{{ icon('code') }}</span><span class="rotulo">API</span>
       </a>
       <a href="{{ url_for('usuarios') }}" class="{{ 'ativo' if secao == 'usuarios' }}" title="Usuários">
-        <span class="icone">👤</span><span class="rotulo">Usuários</span>
+        <span class="icone">{{ icon('users') }}</span><span class="rotulo">Usuários</span>
       </a>
       <a href="{{ url_for('dvr_novo') }}" class="{{ 'ativo' if secao == 'novo' }}" title="Novo dispositivo">
-        <span class="icone">＋</span><span class="rotulo">Novo dispositivo</span>
+        <span class="icone">{{ icon('plus') }}</span><span class="rotulo">Novo dispositivo</span>
       </a>
       {% endif %}
     </nav>
@@ -222,21 +255,39 @@
       </div>
       {% endif %}
       <button class="tema-toggle" onclick="alternarTema()" id="btnTema" title="Alternar tema claro/escuro">
-        <span id="iconeTema">☾</span> <span class="rotulo">Tema</span>
+        <span id="iconeTemaLua" class="icone-inline">{{ icon('moon', 15) }}</span>
+        <span id="iconeTemaSol" class="icone-inline" style="display:none;">{{ icon('sun', 15) }}</span>
+        <span class="rotulo">Tema</span>
       </button>
       <button class="sidebar-toggle" onclick="alternarSidebar()" title="Recolher menu">
-        <span id="iconeRecolher">«</span> <span class="rotulo">Recolher</span>
+        <span id="iconeRecolherE" class="icone-inline">{{ icon('chevron-left', 15) }}</span>
+        <span id="iconeRecolherD" class="icone-inline" style="display:none;">{{ icon('chevron-right', 15) }}</span>
+        <span class="rotulo">Recolher</span>
       </button>
-      <a href="{{ url_for('logout') }}">Sair</a>
+      <a href="{{ url_for('logout') }}" class="link-sair"><span class="icone-inline">{{ icon('logout', 15) }}</span> <span class="rotulo">Sair</span></a>
     </div>
   </aside>
   <div class="principal">
     <div class="topbar">
-      <div>
+      <div class="topbar-corner"></div>
+      <div class="topbar-esquerda">
         <h1>{% block titulo %}{% endblock %}</h1>
         {% block subtitulo %}{% endblock %}
       </div>
-      <div class="topbar-acoes">{% block topbar_acoes %}{% endblock %}</div>
+      <div class="topbar-centro">
+        <span class="status-sistema"><span class="pulso"></span> Sistema Online</span>
+        <span class="separador-topbar">|</span>
+        <span class="relogio-topo">{{ icon('clock', 14) }} <span id="relogioTopo"></span></span>
+      </div>
+      <div class="topbar-direita">
+        <div class="topbar-acoes">{% block topbar_acoes %}{% endblock %}</div>
+        {% if usuario_logado and usuario_logado.papel != 'tecnico' %}
+        <a href="{{ url_for('eventos') }}" class="icone-topbar" title="Eventos">{{ icon('bell', 17) }}</a>
+        {% endif %}
+        {% if usuario_logado and usuario_logado.papel == 'admin' %}
+        <a href="{{ url_for('api_chaves') }}" class="icone-topbar" title="Configurações">{{ icon('settings', 17) }}</a>
+        {% endif %}
+      </div>
     </div>
     <div class="conteudo">
       {% block content %}{% endblock %}
@@ -244,8 +295,9 @@
   </div>
 <script>
   function atualizarIconeTema() {
-    var tema = document.documentElement.getAttribute('data-tema');
-    document.getElementById('iconeTema').textContent = tema === 'claro' ? '☀' : '☾';
+    var claro = document.documentElement.getAttribute('data-tema') === 'claro';
+    document.getElementById('iconeTemaLua').style.display = claro ? 'none' : '';
+    document.getElementById('iconeTemaSol').style.display = claro ? '' : 'none';
   }
   function alternarTema() {
     var atual = document.documentElement.getAttribute('data-tema') || 'escuro';
@@ -254,17 +306,31 @@
     localStorage.setItem('neuraseg_tema', novo);
     atualizarIconeTema();
   }
+  function atualizarIconeRecolher(recolhida) {
+    document.getElementById('iconeRecolherE').style.display = recolhida ? 'none' : '';
+    document.getElementById('iconeRecolherD').style.display = recolhida ? '' : 'none';
+  }
   function alternarSidebar() {
     var sidebar = document.getElementById('sidebar');
     var recolhida = sidebar.classList.toggle('recolhida');
     localStorage.setItem('neuraseg_sidebar_recolhida', recolhida ? '1' : '0');
-    document.getElementById('iconeRecolher').textContent = recolhida ? '»' : '«';
+    atualizarIconeRecolher(recolhida);
+  }
+  function atualizarRelogio() {
+    var el = document.getElementById('relogioTopo');
+    if (!el) return;
+    var agora = new Date();
+    var pad = n => String(n).padStart(2, '0');
+    el.textContent = pad(agora.getDate()) + '/' + pad(agora.getMonth()+1) + '/' + agora.getFullYear()
+      + ' ' + pad(agora.getHours()) + ':' + pad(agora.getMinutes());
   }
   atualizarIconeTema();
   if (localStorage.getItem('neuraseg_sidebar_recolhida') === '1') {
     document.getElementById('sidebar').classList.add('recolhida');
-    document.getElementById('iconeRecolher').textContent = '»';
+    atualizarIconeRecolher(true);
   }
+  atualizarRelogio();
+  setInterval(atualizarRelogio, 30000);
 </script>
 {% block scripts %}{% endblock %}
 </body>

@@ -107,6 +107,15 @@ def init_db():
         )"""
     )
     conn.execute(
+        """CREATE TABLE IF NOT EXISTS mosaico_presets (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            usuario_id INTEGER NOT NULL,
+            nome TEXT NOT NULL,
+            cams TEXT NOT NULL,
+            criado_em TEXT NOT NULL
+        )"""
+    )
+    conn.execute(
         """CREATE TABLE IF NOT EXISTS usuarios (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             nome TEXT NOT NULL,
@@ -370,6 +379,7 @@ def dashboard():
     conn = get_conn()
     eventos_24h = 0
     ultimos_eventos = []
+    sparkline_eventos = [0] * 24
     if papel_pode(usuario["papel"], "eventos"):
         eventos_24h = conn.execute(
             f"""SELECT COUNT(*) AS n FROM eventos_alarme ea
@@ -382,12 +392,27 @@ def dashboard():
                 WHERE 1=1 {filtro} ORDER BY ea.id DESC LIMIT 6""",
             params,
         ).fetchall()
+        por_hora = conn.execute(
+            f"""SELECT CAST((julianday('now') - julianday(ea.criado_em)) * 24 AS INTEGER) AS horas_atras,
+                       COUNT(*) AS n
+                FROM eventos_alarme ea
+                WHERE ea.criado_em > datetime('now', '-1 day') {filtro}
+                GROUP BY horas_atras""",
+            params,
+        ).fetchall()
+        for r in por_hora:
+            idx = 23 - min(r["horas_atras"], 23)
+            sparkline_eventos[idx] += r["n"]
     total_usuarios = conn.execute("SELECT COUNT(*) AS n FROM usuarios WHERE ativo = 1").fetchone()["n"] if usuario["papel"] == "admin" else None
     conn.close()
     total_canais = sum(d["canais"] for d in dvrs)
+    pico = max(sparkline_eventos) or 1
+    sparkline_pontos = " ".join(
+        f"{i * (100 / 23):.1f},{28 - (v / pico) * 26:.1f}" for i, v in enumerate(sparkline_eventos)
+    )
     return render_template(
         "visao_geral.html", dvrs=dvrs, eventos_24h=eventos_24h, ultimos_eventos=ultimos_eventos,
-        total_usuarios=total_usuarios, total_canais=total_canais, secao="home",
+        total_usuarios=total_usuarios, total_canais=total_canais, sparkline_pontos=sparkline_pontos, secao="home",
     )
 
 
@@ -847,7 +872,44 @@ def mosaico():
         for i in range(1, dvr["canais"] + 1):
             if (dvr["id"], i) in selecionadas:
                 cameras.append({"dvr_id": dvr["id"], "canal": i, "titulo": f"{dvr['nome']} — Canal {i}"})
-    return render_template("mosaico.html", dvrs=dvrs, cameras=cameras, selecionadas=selecionadas, secao="mosaico")
+    conn = get_conn()
+    presets = conn.execute(
+        "SELECT * FROM mosaico_presets WHERE usuario_id = ? ORDER BY nome", (usuario["id"],)
+    ).fetchall()
+    conn.close()
+    return render_template(
+        "mosaico.html", dvrs=dvrs, cameras=cameras, selecionadas=selecionadas, presets=presets,
+        cams_atual=request.args.get("cams", ""), secao="mosaico",
+    )
+
+
+@app.route("/mosaico/presets", methods=["POST"])
+@login_required
+def mosaico_preset_salvar():
+    usuario = usuario_atual()
+    nome = request.form.get("nome", "").strip()
+    cams = request.form.get("cams", "").strip()
+    if not nome or not cams:
+        return redirect(url_for("mosaico"))
+    conn = get_conn()
+    conn.execute(
+        "INSERT INTO mosaico_presets (usuario_id, nome, cams, criado_em) VALUES (?, ?, ?, ?)",
+        (usuario["id"], nome, cams, datetime.now().isoformat()),
+    )
+    conn.commit()
+    conn.close()
+    return redirect(url_for("mosaico", cams=cams))
+
+
+@app.route("/mosaico/presets/<int:preset_id>/excluir", methods=["POST"])
+@login_required
+def mosaico_preset_excluir(preset_id):
+    usuario = usuario_atual()
+    conn = get_conn()
+    conn.execute("DELETE FROM mosaico_presets WHERE id = ? AND usuario_id = ?", (preset_id, usuario["id"]))
+    conn.commit()
+    conn.close()
+    return redirect(url_for("mosaico"))
 
 
 @app.route("/live-hls/<path:subpath>")
