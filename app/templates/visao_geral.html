@@ -28,7 +28,7 @@
     {% if dvrs %}
     {% set dvr = dvrs[0] %}
     <div class="device-head">
-      <div class="device-thumb">▣</div>
+      <div class="device-thumb">{% if dvr.tipo == 'dahua' %}<img src="/static/img/dvr_intelbras.png" alt="DVR">{% else %}▣{% endif %}</div>
       <div><div class="device-name">{{ dvr.nome }}</div><div class="device-sub">{{ 'Intelbras / Dahua' if dvr.tipo == 'dahua' else 'ONVIF' }} · {{ 'Conexão via VPN' if dvr.bridge_host else 'Conexão direta' }}</div></div>
       <span class="online" id="badgeDestaque">checando…</span>
     </div>
@@ -83,7 +83,8 @@
   .panel-title{display:flex;align-items:center;justify-content:space-between;margin-bottom:18px}
   .panel-title h2{font-size:16px;margin:0}
   .device-head{display:flex;align-items:center;gap:13px}
-  .device-thumb{width:88px;height:68px;border-radius:10px;background:linear-gradient(145deg,#303640,#101318);display:grid;place-items:center;font-size:30px;color:#c4cbd5;border:1px solid #3a424e;flex-shrink:0}
+  .device-thumb{width:88px;height:68px;border-radius:10px;background:linear-gradient(145deg,#303640,#101318);display:grid;place-items:center;font-size:30px;color:#c4cbd5;border:1px solid #3a424e;flex-shrink:0;overflow:hidden}
+  .device-thumb img{width:100%;height:100%;object-fit:contain;background:#fff;padding:6px}
   .device-name{font-size:16px;font-weight:700}
   .device-sub{font-size:12px;color:var(--muted);margin-top:5px}
   .online{margin-left:auto;background:rgba(25,195,125,.13);color:#40d99a;border:1px solid rgba(25,195,125,.25);padding:6px 10px;border-radius:30px;font-size:11px;white-space:nowrap}

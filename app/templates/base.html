@@ -28,6 +28,11 @@ html[data-tema="claro"] .topbar{background:rgba(255,255,255,.94)}
 .status-pill{border:1px solid var(--line);background:var(--panel);border-radius:30px;padding:10px 16px;color:var(--muted);font-size:13px;display:flex;align-items:center}
 .dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--green);margin-right:8px;box-shadow:0 0 10px rgba(25,195,125,.6)}
 .top-actions{display:flex;gap:10px;flex-shrink:0}
+.config-wrap{position:relative}
+.config-dropdown{display:none;position:absolute;top:48px;right:0;min-width:190px;background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:8px;box-shadow:0 14px 34px rgba(0,0,0,.4);z-index:20}
+.config-dropdown.aberto{display:block}
+.config-dropdown a{display:block;padding:10px 12px;border-radius:8px;color:var(--text);font-size:13px;text-decoration:none}
+.config-dropdown a:hover,.config-dropdown a.ativo{background:linear-gradient(90deg,rgba(255,121,0,.22),rgba(255,121,0,.04));color:#fff}
 .icon-btn{width:38px;height:38px;border:1px solid var(--line);border-radius:50%;background:var(--panel);color:var(--muted);display:flex;align-items:center;justify-content:center;font-size:16px}
 .icon-btn:hover{color:var(--orange);border-color:var(--orange)}
 .layout{display:grid;grid-template-columns:235px 1fr;min-height:calc(100vh - 78px)}
@@ -103,7 +108,14 @@ input:focus,select:focus{outline:none;border-color:var(--orange)}
     <a class="icon-btn" href="{{ url_for('eventos') }}" title="Eventos">♧</a>
     {% endif %}
     {% if usuario_logado and usuario_logado.papel == 'admin' %}
-    <a class="icon-btn" href="{{ url_for('api_chaves') }}" title="Configurações">⚙</a>
+    <div class="config-wrap">
+      <button class="icon-btn" title="Configurações" onclick="alternarConfig(event)" id="btnConfig">⚙</button>
+      <div class="config-dropdown" id="configDropdown">
+        <a href="{{ url_for('senha_lote') }}" class="{{ 'ativo' if secao == 'senha_lote' }}">⚿ Senha em lote</a>
+        <a href="{{ url_for('api_chaves') }}" class="{{ 'ativo' if secao == 'api' }}">⌘ API</a>
+        <a href="{{ url_for('usuarios') }}" class="{{ 'ativo' if secao == 'usuarios' }}">♙ Usuários</a>
+      </div>
+    </div>
     {% endif %}
   </div>
 </header>
@@ -118,10 +130,6 @@ input:focus,select:focus{outline:none;border-color:var(--orange)}
     {% endif %}
     {% if usuario_logado and usuario_logado.papel == 'admin' %}
     <a class="nav {{ 'active' if secao == 'scan' }}" href="{{ url_for('scan_rede') }}" title="Escanear rede"><span class="nav-icon">⌕</span><span>Escanear rede</span></a>
-    <a class="nav {{ 'active' if secao == 'senha_lote' }}" href="{{ url_for('senha_lote') }}" title="Senha em lote"><span class="nav-icon">⚿</span><span>Senha em lote</span></a>
-    <div class="nav-title" style="margin-top:18px">ADMINISTRAÇÃO</div>
-    <a class="nav {{ 'active' if secao == 'api' }}" href="{{ url_for('api_chaves') }}" title="API"><span class="nav-icon">⌘</span><span>API</span></a>
-    <a class="nav {{ 'active' if secao == 'usuarios' }}" href="{{ url_for('usuarios') }}" title="Usuários"><span class="nav-icon">♙</span><span>Usuários</span></a>
     <a class="nav {{ 'active' if secao == 'novo' }}" href="{{ url_for('dvr_novo') }}" title="Novo dispositivo"><span class="nav-icon">＋</span><span>Novo dispositivo</span></a>
     {% endif %}
     <div class="side-bottom">
@@ -147,6 +155,14 @@ input:focus,select:focus{outline:none;border-color:var(--orange)}
 </div>
 </div>
 <script>
+  function alternarConfig(e) {
+    e.stopPropagation();
+    document.getElementById('configDropdown').classList.toggle('aberto');
+  }
+  document.addEventListener('click', function (e) {
+    var dd = document.getElementById('configDropdown');
+    if (dd && !e.target.closest('.config-wrap')) dd.classList.remove('aberto');
+  });
   function atualizarIconeTema() {
     var claro = document.documentElement.getAttribute('data-tema') === 'claro';
     document.getElementById('iconeTemaLua').style.display = claro ? 'none' : '';
