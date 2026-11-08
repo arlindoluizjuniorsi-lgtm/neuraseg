@@ -1,180 +1,116 @@
-{% from "_icons.html" import icon %}
 <!DOCTYPE html>
-<html lang="pt-br">
+<html lang="pt-BR">
 <head>
-<meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>NeuraSeg — Login</title>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>NeuraSeg | Entrar</title>
 <link rel="icon" href="{{ url_for('static', filename='img/favicon.png') }}">
+<script>
+  (function () {
+    var tema = localStorage.getItem('neuraseg_tema') || 'escuro';
+    document.documentElement.setAttribute('data-tema', tema);
+  })();
+</script>
 <style>
-  :root {
-    --bg: #09090b; --card: #121317; --border: #2a2c32; --text: #f2f2f0; --text-dim: #9a9ba3;
-    --accent: #ff8c1a; --gradiente: linear-gradient(135deg, #ff7a00, #ffa347);
-  }
-  * { box-sizing: border-box; }
-  body {
-    margin: 0; min-height: 100vh; display: flex; background: var(--bg);
-    font-family: -apple-system, "Segoe UI", Roboto, Arial, sans-serif; color: var(--text);
-  }
-
-  /* ---- painel hero, construído em CSS (sem imagem) ---- */
-  .hero {
-    flex: 1.15; position: relative; overflow: hidden; display: none;
-    background:
-      radial-gradient(circle at 20% 15%, rgba(255,122,0,.16), transparent 45%),
-      radial-gradient(circle at 85% 80%, rgba(255,138,26,.10), transparent 50%),
-      #0c0c0f;
-  }
-  .hero-grade {
-    position: absolute; inset: 0; opacity: .5;
-    background-image:
-      linear-gradient(rgba(255,255,255,.035) 1px, transparent 1px),
-      linear-gradient(90deg, rgba(255,255,255,.035) 1px, transparent 1px);
-    background-size: 42px 42px;
-    mask-image: radial-gradient(ellipse at 50% 40%, #000 10%, transparent 72%);
-  }
-  .hero-corte {
-    position: absolute; width: 3px; height: 260px; pointer-events: none;
-    background: linear-gradient(rgba(255,138,26,0), rgba(255,138,26,.55), rgba(255,138,26,0));
-    box-shadow: 0 0 20px 2px rgba(255,138,26,.35);
-  }
-  .hero-corte.topo-direita { top: -40px; right: 64px; transform: rotate(32deg); }
-  .hero-corte.baixo-esq { bottom: -40px; left: 64px; transform: rotate(32deg); }
-  .hero-conteudo {
-    position: relative; z-index: 1; height: 100%; display: flex; flex-direction: column;
-    justify-content: center; padding: 60px 64px;
-  }
-  .hero-brasao {
-    width: 108px; height: 108px; border-radius: 26px; display: flex; align-items: center; justify-content: center;
-    background: radial-gradient(circle, rgba(255,138,26,.16), transparent 72%);
-    margin-bottom: 26px; position: relative;
-  }
-  .hero-brasao::before {
-    content: ""; position: absolute; inset: 0; border-radius: 26px; border: 1px solid rgba(255,138,26,.25);
-  }
-  .hero-brasao .icone-marca { color: var(--accent); filter: drop-shadow(0 0 20px rgba(255,138,26,.45)); }
-  .hero-titulo { font-size: 46px; font-weight: 800; letter-spacing: -0.03em; margin: 0; line-height: 1; }
-  .hero-titulo .seg { color: var(--accent); }
-  .hero-linha { width: 86px; height: 3px; background: var(--gradiente); border-radius: 3px; margin: 18px 0; }
-  .hero-tagline { font-size: 14px; letter-spacing: .14em; color: var(--text-dim); font-weight: 600; text-transform: uppercase; margin-bottom: 46px; }
-  .hero-bullets { display: flex; gap: 30px; flex-wrap: wrap; }
-  .hero-bullet { display: flex; align-items: center; gap: 10px; max-width: 150px; }
-  .hero-bullet .icone-bullet {
-    width: 34px; height: 34px; border-radius: 10px; flex-shrink: 0; display: flex; align-items: center; justify-content: center;
-    background: rgba(255,138,26,.12); color: var(--accent); border: 1px solid rgba(255,138,26,.25);
-  }
-  .hero-bullet span.txt { font-size: 12px; color: var(--text-dim); line-height: 1.35; }
-
-  /* ---- lado do formulário ---- */
-  .lado-form {
-    flex: 1; display: flex; align-items: center; justify-content: center; padding: 24px;
-    background: radial-gradient(circle at 30% 20%, #15120d 0%, #0a0a0c 55%);
-    position: relative; overflow: hidden;
-  }
-  .lado-form::before, .lado-form::after {
-    content: ""; position: absolute; width: 260px; height: 260px; border-radius: 50%;
-    background: radial-gradient(circle, rgba(255,122,0,.18), transparent 70%); pointer-events: none;
-  }
-  .lado-form::before { top: -80px; right: -80px; }
-  .lado-form::after { bottom: -100px; left: -60px; }
-  .box {
-    background: var(--card); border: 1px solid var(--border); border-radius: 16px; padding: 34px 32px;
-    width: 100%; max-width: 360px; position: relative; z-index: 1;
-    box-shadow: 0 20px 60px rgba(0,0,0,.5);
-  }
-  .box::before {
-    content: ""; position: absolute; top: 0; left: 18%; right: 18%; height: 2px; background: var(--gradiente);
-    box-shadow: 0 0 16px rgba(255,138,26,.6);
-  }
-  .logo-form {
-    width: 64px; height: 64px; border-radius: 16px; margin: 0 auto 14px; display: flex; align-items: center; justify-content: center;
-    background: radial-gradient(circle, rgba(255,138,26,.16), transparent 72%); color: var(--accent);
-    filter: drop-shadow(0 0 14px rgba(255,138,26,.3));
-  }
-  h1 { font-size: 24px; margin: 0 0 4px; text-align: center; font-weight: 800; letter-spacing: -0.02em; }
-  h1 .seg { color: var(--accent); }
-  .boas-vindas { text-align: center; color: var(--text-dim); font-size: 13px; margin-bottom: 26px; }
-  .boas-vindas strong { color: var(--text); display: block; font-size: 14px; margin-bottom: 2px; font-weight: 600; }
-  .campo { position: relative; margin-bottom: 14px; }
-  .campo .icone { position: absolute; left: 14px; top: 50%; transform: translateY(-50%); color: var(--text-dim); display: flex; }
-  .campo input {
-    width: 100%; background: #0d0e11; border: 1px solid var(--border); color: var(--text);
-    padding: 13px 40px 13px 40px; border-radius: 10px; font-size: 14px;
-  }
-  .campo input:focus { outline: none; border-color: var(--accent); }
-  .campo .alternar-senha {
-    position: absolute; right: 12px; top: 50%; transform: translateY(-50%); cursor: pointer;
-    color: var(--text-dim); background: none; border: none; display: flex;
-  }
-  button.entrar {
-    width: 100%; background: var(--gradiente); border: none; color: #fff; padding: 13px;
-    border-radius: 999px; font-size: 14px; font-weight: 700; cursor: pointer; margin-top: 8px;
-    box-shadow: 0 4px 18px rgba(255,122,0,.35); display: flex; align-items: center; justify-content: center; gap: 8px;
-  }
-  button.entrar:hover { filter: brightness(1.06); }
-  .rodape-versao {
-    text-align: center; font-size: 11px; color: var(--text-dim); margin-top: 22px; display: flex;
-    align-items: center; justify-content: center; gap: 6px;
-  }
-  .erro {
-    background: rgba(231,76,60,.1); border: 1px solid rgba(231,76,60,.3); color: #ff9d8f;
-    padding: 9px 13px; border-radius: 8px; font-size: 13px; margin-bottom: 16px; text-align: center;
-  }
-  @media (min-width: 900px) { .hero { display: block; } }
+:root{--orange:#ff7900;--orange2:#ff9b25;--bg:#080a0d;--panel:#141820;--panel2:#191e27;--line:#2a303a;--text:#f4f6f8;--muted:#9ba5b4;--green:#19c37d;--blue:#4388ff;--red:#ff4545}
+html[data-tema="claro"]{--bg:#f3f4f7;--panel:#ffffff;--panel2:#ffffff;--line:#e2e5eb;--text:#1a1d24;--muted:#5d6577;--orange:#e86e00;--orange2:#ff8c1a}
+*{box-sizing:border-box}html,body{margin:0;min-height:100%;font-family:-apple-system,Inter,"Segoe UI",Arial,sans-serif;background:var(--bg);color:var(--text)}
+button,input{font:inherit}button{cursor:pointer}
+.login-page{min-height:100vh;display:grid;grid-template-columns:1.1fr .9fr;position:relative;overflow:hidden;background:radial-gradient(ellipse at 12% 45%,#24201b,transparent 48%),linear-gradient(115deg,var(--bg),#11151b 60%,var(--bg))}
+.login-page:before{content:"";position:absolute;inset:0;pointer-events:none;background:linear-gradient(135deg,transparent 78%,rgba(255,121,0,.12) 78.2%,transparent 78.6%)}
+.login-brand{display:flex;align-items:center;justify-content:center;padding:50px;position:relative;z-index:1}
+.login-brand-inner{text-align:center;max-width:620px}
+.large-mark{width:130px;height:130px;border:5px solid var(--orange);border-radius:35px 35px 55px 55px;display:grid;place-items:center;margin:0 auto 25px;color:var(--orange);font-size:65px;box-shadow:0 0 35px rgba(255,121,0,.2);transform:rotate(45deg)}
+.large-mark span{transform:rotate(-45deg)}
+.login-brand h1{font-size:clamp(44px,5vw,68px);letter-spacing:-2px;margin:0}
+.login-brand h1 span{color:var(--orange)}
+.login-brand .tag{letter-spacing:4px;color:var(--muted);font-size:14px;margin-top:18px}
+.feature-row{display:flex;justify-content:center;gap:22px;margin-top:65px;color:var(--muted);font-size:12px}
+.feature-row div{padding:0 16px;border-right:1px solid #70400e}.feature-row div:last-child{border:0}
+.feature-row b{display:block;color:var(--orange);font-size:22px;margin-bottom:7px}
+.login-wrap{display:flex;align-items:center;justify-content:center;padding:35px;position:relative;z-index:2}
+.login-card{width:100%;max-width:440px;padding:38px 38px 28px;border:1px solid rgba(255,121,0,.48);border-radius:18px;background:linear-gradient(145deg,rgba(29,33,40,.97),rgba(12,15,19,.98));box-shadow:0 20px 65px rgba(0,0,0,.45),0 0 30px rgba(255,121,0,.07);position:relative}
+html[data-tema="claro"] .login-card{background:linear-gradient(145deg,#fff,#f7f8fa)}
+.login-card:before{content:"";position:absolute;top:0;left:20%;width:60%;height:2px;background:var(--orange);box-shadow:0 0 14px var(--orange)}
+.login-card-head{text-align:center;margin-bottom:30px}
+.login-card-head .small-mark{font-size:42px;color:var(--orange);margin-bottom:8px}
+.login-card-head h2{font-size:30px;margin:0}.login-card-head h2 span{color:var(--orange)}
+.login-card-head p{color:var(--muted);margin:17px 0 5px}.login-card-head small{color:#7f8998}
+.form-group{margin-bottom:17px}
+.form-group label{display:block;color:var(--muted);font-size:13px;margin-bottom:8px}
+.form-group input{width:100%;height:53px;border:1px solid #343b46;border-radius:10px;background:#10141a;color:#fff;padding:0 15px;outline:none}
+html[data-tema="claro"] .form-group input{background:#fff;color:var(--text);border-color:var(--line)}
+.form-group input:focus{border-color:var(--orange);box-shadow:0 0 0 3px rgba(255,121,0,.12)}
+.password-box{position:relative}.password-box input{padding-right:55px}
+.show-pass{position:absolute;right:13px;top:50%;transform:translateY(-50%);border:0;background:none;color:var(--muted)}
+.submit-login{width:100%;height:55px;border:0;border-radius:10px;background:linear-gradient(100deg,#ff9000,#ff6900);color:#17110a;font-weight:800;font-size:16px;margin-top:7px}
+.submit-login:hover{filter:brightness(1.06)}
+.login-version{display:flex;align-items:center;gap:12px;color:var(--muted);font-size:12px;margin-top:25px}
+.login-version:before,.login-version:after{content:"";height:1px;background:#343a43;flex:1}
+.erro{background:rgba(255,69,69,.1);border:1px solid rgba(255,69,69,.35);color:#ff9d9d;padding:10px 14px;border-radius:8px;font-size:13px;margin-bottom:16px;text-align:center}
+.theme-toggle{position:absolute;top:20px;right:24px;z-index:3;width:38px;height:38px;border:1px solid var(--line);border-radius:50%;background:var(--panel);color:var(--muted);display:flex;align-items:center;justify-content:center}
+@media(max-width:760px){.login-page{grid-template-columns:1fr}.login-brand{padding:35px 20px 10px}.large-mark{width:75px;height:75px;font-size:36px;margin-bottom:15px}.login-brand h1{font-size:42px}.login-brand .tag{font-size:10px;letter-spacing:2px}.feature-row{display:none}.login-wrap{padding:25px 18px 45px}.login-card{padding:30px 23px}}
 </style>
 </head>
 <body>
-  <div class="hero">
-    <div class="hero-grade"></div>
-    <div class="hero-corte topo-direita"></div>
-    <div class="hero-corte baixo-esq"></div>
-    <div class="hero-conteudo">
-      <div class="hero-brasao"><span class="icone-marca">{{ icon('shield-camera', 56) }}</span></div>
-      <h1 class="hero-titulo">Neura<span class="seg">Seg</span></h1>
-      <div class="hero-linha"></div>
-      <div class="hero-tagline">Gestão inteligente de DVRs</div>
-      <div class="hero-bullets">
-        <div class="hero-bullet">
-          <span class="icone-bullet">{{ icon('shield-check', 17) }}</span>
-          <span class="txt">Monitoramento<br>Centralizado</span>
-        </div>
-        <div class="hero-bullet">
-          <span class="icone-bullet">{{ icon('zap', 17) }}</span>
-          <span class="txt">Acesso<br>Rápido</span>
-        </div>
-        <div class="hero-bullet">
-          <span class="icone-bullet">{{ icon('bar-chart', 17) }}</span>
-          <span class="txt">Mais Controle pra<br>sua Segurança</span>
-        </div>
+<main class="login-page">
+  <button class="theme-toggle" onclick="alternarTema()" title="Alternar tema">
+    <span id="iconeTemaLua">☾</span><span id="iconeTemaSol" style="display:none;">☀</span>
+  </button>
+  <section class="login-brand">
+    <div class="login-brand-inner">
+      <div class="large-mark"><span>⌁</span></div>
+      <h1>Neura<span>Seg</span></h1>
+      <div class="tag">GESTÃO INTELIGENTE DE DVRs</div>
+      <div class="feature-row">
+        <div><b>◇</b>Monitoramento<br>centralizado</div>
+        <div><b>ϟ</b>Acesso<br>rápido</div>
+        <div><b>▥</b>Mais controle<br>e segurança</div>
       </div>
     </div>
-  </div>
-  <div class="lado-form">
-    <div class="box">
-      <div class="logo-form">{{ icon('shield-camera', 34) }}</div>
-      <h1>Neura<span class="seg">Seg</span></h1>
-      <div class="boas-vindas"><strong>Bem-vindo de volta!</strong>Faça login para continuar</div>
+  </section>
+  <section class="login-wrap">
+    <div class="login-card">
+      <header class="login-card-head">
+        <div class="small-mark">⬡</div>
+        <h2>Neura<span>Seg</span></h2>
+        <p>Bem-vindo de volta!</p><small>Faça login para continuar</small>
+      </header>
       {% if erro %}<div class="erro">{{ erro }}</div>{% endif %}
       <form method="POST">
-        <div class="campo">
-          <span class="icone">{{ icon('user', 15) }}</span>
-          <input type="text" name="usuario" placeholder="Usuário" autofocus required>
+        <div class="form-group">
+          <label for="usuario">Usuário</label>
+          <input id="usuario" name="usuario" type="text" placeholder="Digite seu usuário" autocomplete="username" autofocus required>
         </div>
-        <div class="campo">
-          <span class="icone">{{ icon('lock', 15) }}</span>
-          <input type="password" name="senha" id="campoSenha" placeholder="Senha" required>
-          <button type="button" class="alternar-senha" onclick="alternarSenha()">{{ icon('eye', 15) }}</button>
+        <div class="form-group">
+          <label for="senha">Senha</label>
+          <div class="password-box">
+            <input id="senha" name="senha" type="password" placeholder="Digite sua senha" autocomplete="current-password" required>
+            <button class="show-pass" type="button" onclick="togglePassword()" aria-label="Mostrar ou ocultar senha">◉</button>
+          </div>
         </div>
-        <button type="submit" class="entrar">{{ icon('chevron-right', 15) }} Entrar</button>
+        <button class="submit-login" type="submit">↳ &nbsp; Entrar</button>
       </form>
-      <div class="rodape-versao">NeuraSeg v1.0.0</div>
+      <div class="login-version">NeuraSeg v1.0.0</div>
     </div>
-  </div>
-  <script>
-    function alternarSenha() {
-      var c = document.getElementById('campoSenha');
-      c.type = c.type === 'password' ? 'text' : 'password';
-    }
-  </script>
-</body>
-</html>
+  </section>
+</main>
+<script>
+function togglePassword(){
+ const input=document.getElementById('senha');
+ input.type=input.type==='password'?'text':'password';
+}
+function atualizarIconeTema() {
+  var claro = document.documentElement.getAttribute('data-tema') === 'claro';
+  document.getElementById('iconeTemaLua').style.display = claro ? 'none' : '';
+  document.getElementById('iconeTemaSol').style.display = claro ? '' : 'none';
+}
+function alternarTema() {
+  var atual = document.documentElement.getAttribute('data-tema') || 'escuro';
+  var novo = atual === 'claro' ? 'escuro' : 'claro';
+  document.documentElement.setAttribute('data-tema', novo);
+  localStorage.setItem('neuraseg_tema', novo);
+  atualizarIconeTema();
+}
+atualizarIconeTema();
+</script>
+</body></html>
