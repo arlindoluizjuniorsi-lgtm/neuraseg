@@ -21,8 +21,9 @@ button,input,select{font:inherit}button{cursor:pointer}a{color:inherit;text-deco
 html[data-tema="claro"] .topbar{background:rgba(255,255,255,.94)}
 .topbar:after{content:"";position:absolute;left:0;right:0;bottom:-1px;height:2px;background:linear-gradient(90deg,transparent,var(--orange),transparent);opacity:.7}
 .brand{display:flex;align-items:center;gap:12px}
-.brand-mark{width:42px;height:42px;border:2px solid var(--orange);border-radius:12px;display:grid;place-items:center;color:var(--orange);font-size:22px;transform:rotate(-4deg);flex-shrink:0;overflow:hidden}
-.brand-mark-img{width:30px;height:30px;object-fit:contain;transform:rotate(4deg)}
+.brand-mark{width:42px;height:42px;position:relative;display:grid;place-items:center;flex-shrink:0}
+.brand-mark::before{content:"";position:absolute;inset:0;border:2px solid var(--orange);border-radius:12px;transform:rotate(-4deg)}
+.brand-mark-img{width:30px;height:30px;object-fit:contain;position:relative;z-index:1}
 .brand-name{font-size:23px;font-weight:800;letter-spacing:-.8px}.brand-name span{color:var(--orange)}
 .brand-sub{font-size:9px;letter-spacing:1.8px;color:var(--muted)}
 .status-pill{border:1px solid var(--line);background:var(--panel);border-radius:30px;padding:10px 16px;color:var(--muted);font-size:13px;display:flex;align-items:center}

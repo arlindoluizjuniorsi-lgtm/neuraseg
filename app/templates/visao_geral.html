@@ -95,9 +95,9 @@
   .device-actions .btn,.device-actions .btn-secundario{flex:1;justify-content:center}
   .banner{min-height:270px;display:flex;align-items:center;justify-content:flex-start;gap:28px;overflow:hidden;position:relative;background:radial-gradient(circle at 30% 50%,rgba(255,121,0,.13),transparent 35%),linear-gradient(130deg,#171b22,#0c0f13)}
   .banner:after{content:"";position:absolute;inset:auto -5% -35% 15%;height:110px;border-top:2px solid rgba(255,121,0,.7);transform:rotate(-8deg);filter:drop-shadow(0 0 8px var(--orange))}
-  .banner-emblem{width:190px;height:190px;flex:none;border:5px solid var(--orange);border-radius:46px 46px 70px 70px;display:grid;place-items:center;font-size:65px;color:var(--orange);box-shadow:0 0 35px rgba(255,121,0,.16);transform:rotate(45deg);margin-left:6px}
-  .banner-emblem span{transform:rotate(-45deg)}
-  .mark-img{width:64%;object-fit:contain;transform:rotate(-45deg)}
+  .banner-emblem{width:190px;height:190px;flex:none;position:relative;display:grid;place-items:center;margin-left:6px}
+  .banner-emblem::before{content:"";position:absolute;inset:0;border:5px solid var(--orange);border-radius:46px 46px 70px 70px;box-shadow:0 0 35px rgba(255,121,0,.16);transform:rotate(45deg)}
+  .mark-img{width:64%;object-fit:contain;position:relative;z-index:1}
   .banner-copy{position:relative;z-index:1}
   .banner-copy h2{font-size:44px;margin:0 0 10px;color:#fff}
   .banner-copy h2 span{color:var(--orange)}
