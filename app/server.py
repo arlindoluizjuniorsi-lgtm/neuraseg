@@ -1,7 +1,9 @@
+import hashlib
 import logging
 import os
 import secrets
 import sqlite3
+import subprocess
 import sys
 import threading
 import time
@@ -17,7 +19,7 @@ BASE = Path(__file__).resolve().parent.parent
 load_dotenv(BASE / ".env")
 
 from crypto import cifrar, decifrar  # noqa: E402  (precisa do .env carregado antes)
-from dahua import DahuaClient, DahuaError  # noqa: E402
+from dahua import DahuaClient, DahuaError, escanear_rede  # noqa: E402
 import mediamtx  # noqa: E402
 
 DB_PATH = BASE / "data" / "neuraseg.db"
@@ -86,6 +88,15 @@ def init_db():
             acao TEXT,
             indice TEXT,
             criado_em TEXT NOT NULL
+        )"""
+    )
+    conn.execute(
+        """CREATE TABLE IF NOT EXISTS api_chaves (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            nome TEXT NOT NULL,
+            token_hash TEXT NOT NULL UNIQUE,
+            criado_em TEXT NOT NULL,
+            ultimo_uso TEXT
         )"""
     )
     conn.commit()
@@ -185,6 +196,32 @@ def login_required(view):
     return wrapped
 
 
+def _hash_token(token: str) -> str:
+    return hashlib.sha256(token.encode()).hexdigest()
+
+
+def requer_api_key(view):
+    """Pras rotas /api/v1/* -- autenticação própria do NeuraSeg (pra
+    integrações externas), separada do login por sessão usado na UI."""
+    @wraps(view)
+    def wrapped(*args, **kwargs):
+        cabecalho = request.headers.get("Authorization", "")
+        token = cabecalho[7:] if cabecalho.startswith("Bearer ") else request.args.get("api_key", "")
+        if not token:
+            return jsonify({"erro": "Faltou a API key (header Authorization: Bearer <token>)"}), 401
+        conn = get_conn()
+        chave = conn.execute("SELECT * FROM api_chaves WHERE token_hash = ?", (_hash_token(token),)).fetchone()
+        if chave:
+            conn.execute("UPDATE api_chaves SET ultimo_uso = ? WHERE id = ?", (datetime.now().isoformat(), chave["id"]))
+            conn.commit()
+        conn.close()
+        if not chave:
+            return jsonify({"erro": "API key inválida"}), 401
+        return view(*args, **kwargs)
+
+    return wrapped
+
+
 @app.route("/login", methods=["GET", "POST"])
 def login():
     erro = None
@@ -247,7 +284,8 @@ def dvr_novo():
         conn.close()
         garantir_thread_eventos(novo_id)
         return redirect(url_for("dashboard"))
-    return render_template("dvr_form.html", dvr=None, secao="novo")
+    prefill = {"host": request.args.get("host", ""), "porta_http": request.args.get("porta_http", 80)}
+    return render_template("dvr_form.html", dvr=None, secao="novo", prefill=prefill)
 
 
 @app.route("/dvrs/<int:dvr_id>/editar", methods=["GET", "POST"])
@@ -451,7 +489,90 @@ def gravacoes_assistir(dvr_id):
     return render_template(
         "live.html", dvr=dvr, canal=canal, qualidade=qualidade, gravacao=True,
         inicio=request.args["inicio"], fim=request.args["fim"],
+        filepath=request.args.get("filepath", ""),
         path_hls=f"/live-hls/{nome_path}/index.m3u8",
+    )
+
+
+@app.route("/dvrs/<int:dvr_id>/gravacoes/baixar")
+@login_required
+def gravacoes_baixar(dvr_id):
+    """Baixa um TRECHO da gravação (não precisa ser o arquivo inteiro):
+    reconecta no DVR via RTSP de playback e remuxa pra MP4 na hora,
+    direto pro navegador, sem guardar nada em disco na VPS."""
+    canal = int(request.args.get("canal", 1))
+    qualidade = request.args.get("qualidade", "principal")
+    subtipo = 0 if qualidade == "principal" else 1
+    try:
+        inicio = datetime.fromisoformat(request.args["inicio"])
+        fim = datetime.fromisoformat(request.args["fim"])
+    except (KeyError, ValueError):
+        return "Informe inicio e fim válidos", 400
+    duracao = (fim - inicio).total_seconds()
+    if duracao <= 0 or duracao > 3600 * 3:
+        return "Período inválido (máximo de 3 horas por download)", 400
+    conn = get_conn()
+    dvr = conn.execute("SELECT * FROM dvrs WHERE id = ?", (dvr_id,)).fetchone()
+    conn.close()
+    if not dvr:
+        return "DVR não encontrado", 404
+    cliente = dvr_para_cliente(dvr)
+    url_rtsp = cliente.url_rtsp_playback(canal, inicio, fim, subtipo=subtipo)
+    nome_arquivo = f"{dvr['nome']}_canal{canal}_{inicio:%Y%m%d_%H%M}.mp4".replace(" ", "_")
+    comando = [
+        "ffmpeg", "-rtsp_transport", "tcp", "-i", url_rtsp,
+        "-t", str(int(duracao) + 2), "-c", "copy", "-f", "mp4",
+        "-movflags", "frag_keyframe+empty_moov", "-loglevel", "error", "-",
+    ]
+    processo = subprocess.Popen(comando, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+
+    def gerar():
+        try:
+            while True:
+                pedaco = processo.stdout.read(65536)
+                if not pedaco:
+                    break
+                yield pedaco
+        finally:
+            processo.terminate()
+
+    registrar_evento(dvr_id, "download_gravacao", f"Canal {canal}, {inicio} até {fim}")
+    return Response(
+        stream_with_context(gerar()), mimetype="video/mp4",
+        headers={"Content-Disposition": f'attachment; filename="{nome_arquivo}"'},
+    )
+
+
+@app.route("/dvrs/<int:dvr_id>/gravacoes/baixar-arquivo")
+@login_required
+def gravacoes_baixar_arquivo(dvr_id):
+    """Baixa o arquivo original (.dav) completo, exatamente como está
+    gravado no DVR -- mais rápido que remuxar (não precisa reprocessar),
+    mas abre só em player que entenda .dav (ex: VLC)."""
+    caminho = request.args.get("filepath", "")
+    if not caminho.startswith("/"):
+        return "Caminho inválido", 400
+    conn = get_conn()
+    dvr = conn.execute("SELECT * FROM dvrs WHERE id = ?", (dvr_id,)).fetchone()
+    conn.close()
+    if not dvr:
+        return "DVR não encontrado", 404
+    cliente = dvr_para_cliente(dvr)
+    try:
+        resp = cliente.baixar_arquivo(caminho)
+    except DahuaError as exc:
+        return str(exc), 502
+    nome_arquivo = caminho.rsplit("/", 1)[-1]
+
+    def gerar():
+        for pedaco in resp.iter_content(65536):
+            if pedaco:
+                yield pedaco
+
+    registrar_evento(dvr_id, "download_arquivo_original", caminho)
+    return Response(
+        stream_with_context(gerar()), mimetype="application/octet-stream",
+        headers={"Content-Disposition": f'attachment; filename="{nome_arquivo}"'},
     )
 
 
@@ -537,6 +658,57 @@ def live_hls_proxy(subpath):
     return resposta
 
 
+# --------------------------------------------------------------- scan/lote ---
+
+@app.route("/scan", methods=["GET", "POST"])
+@login_required
+def scan_rede():
+    resultados = None
+    erro = None
+    cidr = ""
+    if request.method == "POST":
+        cidr = request.form.get("cidr", "").strip()
+        try:
+            resultados = escanear_rede(cidr)
+        except ValueError as exc:
+            erro = str(exc)
+        except Exception as exc:  # falha de rede/permissão inesperada
+            erro = f"Erro ao escanear: {exc}"
+    return render_template("scan.html", resultados=resultados, erro=erro, cidr=cidr, secao="scan")
+
+
+@app.route("/senha-lote", methods=["GET", "POST"])
+@login_required
+def senha_lote():
+    resultado = None
+    if request.method == "POST":
+        ids = request.form.getlist("dvr_id")
+        nova_senha = request.form.get("nova_senha", "")
+        usuario_alvo = request.form.get("usuario_alvo", "").strip()
+        resultado = []
+        conn = get_conn()
+        dvrs = conn.execute(f"SELECT * FROM dvrs WHERE id IN ({','.join('?' * len(ids))})", ids).fetchall() if ids else []
+        conn.close()
+        for dvr in dvrs:
+            cliente = dvr_para_cliente(dvr)
+            usuario = usuario_alvo or dvr["usuario"]
+            try:
+                cliente.trocar_senha(usuario, nova_senha)
+                resultado.append({"dvr": dvr["nome"], "ok": True, "detalhe": "Senha alterada"})
+                if usuario == dvr["usuario"]:
+                    conn = get_conn()
+                    conn.execute("UPDATE dvrs SET senha_cifrada = ? WHERE id = ?", (cifrar(nova_senha), dvr["id"]))
+                    conn.commit()
+                    conn.close()
+                registrar_evento(dvr["id"], "senha_alterada_lote", f"usuário {usuario}")
+            except DahuaError as exc:
+                resultado.append({"dvr": dvr["nome"], "ok": False, "detalhe": str(exc)})
+    conn = get_conn()
+    dvrs = conn.execute("SELECT * FROM dvrs WHERE ativo = 1 ORDER BY cliente, nome").fetchall()
+    conn.close()
+    return render_template("senha_lote.html", dvrs=dvrs, resultado=resultado, secao="senha_lote")
+
+
 # ------------------------------------------------------------- eventos UI ---
 
 @app.route("/eventos")
@@ -562,6 +734,74 @@ def api_eventos():
            JOIN dvrs d ON d.id = ea.dvr_id
            WHERE ea.id > ?
            ORDER BY ea.id DESC LIMIT 200""",
+        (desde_id,),
+    ).fetchall()
+    conn.close()
+    return jsonify([dict(r) for r in linhas])
+
+
+# ---------------------------------------------------------------- API key ---
+
+@app.route("/api-chaves", methods=["GET", "POST"])
+@login_required
+def api_chaves():
+    token_novo = None
+    if request.method == "POST":
+        nome = request.form.get("nome", "").strip() or "sem nome"
+        token_novo = secrets.token_urlsafe(32)
+        conn = get_conn()
+        conn.execute(
+            "INSERT INTO api_chaves (nome, token_hash, criado_em) VALUES (?, ?, ?)",
+            (nome, _hash_token(token_novo), datetime.now().isoformat()),
+        )
+        conn.commit()
+        conn.close()
+    conn = get_conn()
+    chaves = conn.execute("SELECT * FROM api_chaves ORDER BY id DESC").fetchall()
+    conn.close()
+    return render_template("api_chaves.html", chaves=chaves, token_novo=token_novo, secao="api")
+
+
+@app.route("/api-chaves/<int:chave_id>/revogar", methods=["POST"])
+@login_required
+def api_chave_revogar(chave_id):
+    conn = get_conn()
+    conn.execute("DELETE FROM api_chaves WHERE id = ?", (chave_id,))
+    conn.commit()
+    conn.close()
+    return redirect(url_for("api_chaves"))
+
+
+@app.route("/api/v1/dvrs")
+@requer_api_key
+def api_v1_dvrs():
+    conn = get_conn()
+    dvrs = conn.execute("SELECT id, nome, cliente, host, canais, ativo FROM dvrs ORDER BY cliente, nome").fetchall()
+    conn.close()
+    return jsonify([dict(r) for r in dvrs])
+
+
+@app.route("/api/v1/dvrs/<int:dvr_id>/status")
+@requer_api_key
+def api_v1_status(dvr_id):
+    conn = get_conn()
+    dvr = conn.execute("SELECT * FROM dvrs WHERE id = ?", (dvr_id,)).fetchone()
+    conn.close()
+    if not dvr:
+        return jsonify({"erro": "não encontrado"}), 404
+    online, detalhe = dvr_para_cliente(dvr).checar_online()
+    return jsonify({"online": online, "detalhe": detalhe})
+
+
+@app.route("/api/v1/eventos")
+@requer_api_key
+def api_v1_eventos():
+    desde_id = int(request.args.get("desde_id", 0))
+    conn = get_conn()
+    linhas = conn.execute(
+        """SELECT ea.*, d.nome AS dvr_nome FROM eventos_alarme ea
+           JOIN dvrs d ON d.id = ea.dvr_id
+           WHERE ea.id > ? ORDER BY ea.id DESC LIMIT 500""",
         (desde_id,),
     ).fetchall()
     conn.close()

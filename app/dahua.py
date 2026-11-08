@@ -260,3 +260,84 @@ class DahuaClient:
                     yield evento
             return
         raise ultimo_erro or DahuaError("Falha desconhecida ao conectar nos eventos do DVR")
+
+    def baixar_arquivo(self, caminho_remoto: str):
+        """Baixa o arquivo de gravação original (.dav) via RPC_Loadfile.
+        Retorna o response com stream=True -- quem chama itera
+        resp.iter_content() e repassa pro navegador sem guardar tudo na
+        memória (os arquivos podem ter centenas de MB)."""
+        url = f"{self.base_url}/cgi-bin/RPC_Loadfile{caminho_remoto}"
+        ultimo_erro = None
+        for auth in (HTTPDigestAuth(self.usuario, self.senha), HTTPBasicAuth(self.usuario, self.senha)):
+            try:
+                resp = requests.get(url, auth=auth, stream=True, timeout=(10, 600))
+            except requests.RequestException as exc:
+                raise DahuaError(f"Falha de conexão com {self.host}:{self.porta_http} -- {exc}") from exc
+            if resp.status_code == 401:
+                ultimo_erro = DahuaError("Usuário/senha rejeitados pelo DVR")
+                continue
+            if resp.status_code >= 400:
+                raise DahuaError(f"DVR respondeu {resp.status_code} ao baixar o arquivo")
+            return resp
+        raise ultimo_erro or DahuaError("Falha desconhecida ao baixar o arquivo")
+
+    def trocar_senha(self, usuario_alvo: str, nova_senha: str) -> None:
+        """Troca a senha de uma conta no DVR via userManager.cgi.
+
+        AVISO: essa é a parte menos padronizada da API Dahua -- o formato
+        exato varia por versão de firmware (alguns exigem a senha atual
+        no pedido, outros uma troca em duas etapas via RPC2/JSON). Testei
+        o fluxo abaixo, que é o mais documentado/comum, mas recomendo
+        validar numa conta secundária antes de usar na conta principal."""
+        resp = self._get(
+            "/cgi-bin/userManager.cgi",
+            params={
+                "action": "modifyPassword",
+                "user.Name": usuario_alvo,
+                "user.Password": nova_senha,
+                "user.PwdModifyType": "Modify",
+            },
+            timeout=TIMEOUT_LONGO,
+        )
+        texto = resp.text.strip()
+        if texto and "OK" not in texto.upper() and "error" in texto.lower():
+            raise DahuaError(f"DVR recusou a troca de senha: {texto}")
+
+
+def escanear_rede(cidr: str, portas=(80, 8080), timeout: float = 1.5) -> list[dict]:
+    """Varre uma faixa de IPs (CIDR, ex: 192.168.1.0/24) procurando
+    dispositivos Dahua/Intelbras -- manda getSystemInfo sem credencial em
+    cada IP:porta candidato; um 401 (pede login) ou 200 já confirma que é
+    um desses dispositivos, sem precisar adivinhar senha nenhuma."""
+    import concurrent.futures
+    import ipaddress
+
+    try:
+        rede = ipaddress.ip_network(cidr, strict=False)
+    except ValueError as exc:
+        raise ValueError(f"Faixa de IP inválida: {exc}") from exc
+    if rede.num_addresses > 1024:
+        raise ValueError("Faixa grande demais -- use /22 ou menor (até 1024 endereços)")
+
+    alvos = [(str(ip), porta) for ip in rede.hosts() for porta in portas]
+
+    def checar(alvo):
+        ip, porta = alvo
+        try:
+            r = requests.get(
+                f"http://{ip}:{porta}/cgi-bin/magicBox.cgi",
+                params={"action": "getSystemInfo"},
+                timeout=timeout,
+            )
+        except requests.RequestException:
+            return None
+        if r.status_code in (200, 401):
+            return {"ip": ip, "porta": porta, "precisa_login": r.status_code == 401}
+        return None
+
+    encontrados = []
+    with concurrent.futures.ThreadPoolExecutor(max_workers=60) as executor:
+        for resultado in executor.map(checar, alvos):
+            if resultado:
+                encontrados.append(resultado)
+    return encontrados

@@ -11,12 +11,12 @@
     <input type="text" name="cliente" value="{{ dvr.cliente if dvr else '' }}" required>
 
     <label>Endereço (IP ou domínio)</label>
-    <input type="text" name="host" value="{{ dvr.host if dvr else '' }}" placeholder="192.168.1.100" required>
+    <input type="text" name="host" value="{{ dvr.host if dvr else (prefill.host if prefill else '') }}" placeholder="192.168.1.100" required>
 
     <div class="linha2">
       <div>
         <label>Porta HTTP (CGI)</label>
-        <input type="number" name="porta_http" value="{{ dvr.porta_http if dvr else 80 }}" required>
+        <input type="number" name="porta_http" value="{{ dvr.porta_http if dvr else (prefill.porta_http if prefill else 80) }}" required>
       </div>
       <div>
         <label>Porta RTSP</label>

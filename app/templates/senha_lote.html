@@ -1,0 +1,50 @@
+{% extends "base.html" %}
+{% block titulo %}Alterar senha em lote{% endblock %}
+
+{% block content %}
+<div class="alerta alerta-aviso">
+  Essa é a parte menos padronizada da API Dahua -- o formato pode variar por
+  firmware. <strong>Teste primeiro num dispositivo secundário / conta que não
+  seja a principal</strong> antes de confiar nisso em massa -- se der errado,
+  pode ser necessário resetar o dispositivo fisicamente pra recuperar o
+  acesso.
+</div>
+
+<div class="card" style="max-width:560px;">
+  <form method="POST">
+    <label>Dispositivos</label>
+    {% for dvr in dvrs %}
+    <div style="display:flex; align-items:center; gap:8px; padding:6px 0;">
+      <input type="checkbox" name="dvr_id" value="{{ dvr.id }}" id="d{{ dvr.id }}" style="width:auto;">
+      <label for="d{{ dvr.id }}" style="margin:0; font-weight:400; color:var(--text);">{{ dvr.nome }} ({{ dvr.cliente }})</label>
+    </div>
+    {% endfor %}
+    {% if not dvrs %}<div class="vazio">Nenhum dispositivo ativo cadastrado.</div>{% endif %}
+
+    <label>Usuário alvo (em branco = usuário já cadastrado de cada dispositivo)</label>
+    <input type="text" name="usuario_alvo" placeholder="admin">
+
+    <label>Nova senha</label>
+    <input type="password" name="nova_senha" required>
+
+    <button class="btn" type="submit" style="margin-top:18px;"
+            onclick="return confirm('Confirma a troca de senha nos dispositivos selecionados? Essa ação pode travar o acesso se algo der errado.');">
+      Trocar senha nos selecionados
+    </button>
+  </form>
+</div>
+
+{% if resultado %}
+<div class="card" style="margin-top:16px; padding:0;">
+  <table>
+    <tr><th>Dispositivo</th><th>Resultado</th></tr>
+    {% for r in resultado %}
+    <tr>
+      <td>{{ r.dvr }}</td>
+      <td><span class="badge {{ 'badge-ok' if r.ok else 'badge-off' }}">{{ r.detalhe }}</span></td>
+    </tr>
+    {% endfor %}
+  </table>
+</div>
+{% endif %}
+{% endblock %}

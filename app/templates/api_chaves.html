@@ -1,0 +1,48 @@
+{% extends "base.html" %}
+{% block titulo %}API{% endblock %}
+{% block subtitulo %}<div class="sub">Pra integrar o NeuraSeg com outros sistemas</div>{% endblock %}
+
+{% block content %}
+{% if token_novo %}
+<div class="alerta alerta-aviso">
+  <strong>Copie agora -- essa chave não aparece de novo:</strong><br>
+  <code style="font-size:13px; user-select:all;">{{ token_novo }}</code>
+</div>
+{% endif %}
+
+<div class="card" style="max-width:480px; margin-bottom:20px;">
+  <form method="POST">
+    <label>Nome da chave (ex: "integração X")</label>
+    <input type="text" name="nome" required>
+    <button class="btn" type="submit" style="margin-top:14px;">Gerar nova chave</button>
+  </form>
+</div>
+
+<div class="card" style="padding:0;">
+  <table>
+    <tr><th>Nome</th><th>Criada em</th><th>Último uso</th><th></th></tr>
+    {% for c in chaves %}
+    <tr>
+      <td>{{ c.nome }}</td>
+      <td>{{ c.criado_em[:19].replace('T',' ') }}</td>
+      <td>{{ c.ultimo_uso[:19].replace('T',' ') if c.ultimo_uso else 'nunca' }}</td>
+      <td>
+        <form method="POST" action="{{ url_for('api_chave_revogar', chave_id=c.id) }}" onsubmit="return confirm('Revogar essa chave? Quem usa ela perde acesso imediatamente.');">
+          <button type="submit" class="btn-secundario btn-perigo" style="padding:5px 12px; font-size:12px;">Revogar</button>
+        </form>
+      </td>
+    </tr>
+    {% endfor %}
+    {% if not chaves %}<tr><td colspan="4" style="color:var(--text-dim2);">Nenhuma chave criada ainda.</td></tr>{% endif %}
+  </table>
+</div>
+
+<h3 style="font-size:13px; color:var(--text-dim); text-transform:uppercase; margin:28px 0 10px;">Endpoints disponíveis</h3>
+<div class="card" style="font-size:13px; font-family:ui-monospace,monospace; line-height:2;">
+  GET /api/v1/dvrs <span style="color:var(--text-dim);">— lista os dispositivos</span><br>
+  GET /api/v1/dvrs/&lt;id&gt;/status <span style="color:var(--text-dim);">— online/offline</span><br>
+  GET /api/v1/eventos?desde_id=0 <span style="color:var(--text-dim);">— eventos/alarmes recentes</span><br>
+  <br>
+  <span style="color:var(--text-dim);">Autenticação: header <code>Authorization: Bearer SUA_CHAVE</code></span>
+</div>
+{% endblock %}

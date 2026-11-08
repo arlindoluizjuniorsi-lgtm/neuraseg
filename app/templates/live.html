@@ -6,7 +6,7 @@
 <title>NeuraSeg — {{ dvr.nome }} / Canal {{ canal }}{{ ' (gravação)' if gravacao }}</title>
 <script src="https://cdn.jsdelivr.net/npm/hls.js@1/dist/hls.min.js"></script>
 <style>
-  :root { --bg:#0f1115; --text:#e8e9ec; --text-dim:#9096a3; --accent:#4f8cff; }
+  :root { --bg:#0b0d12; --card:#161a23; --border:#262c38; --text:#e8eaf0; --text-dim:#8991a3; --accent:#4f8cff; }
   * { box-sizing: border-box; }
   body { margin:0; background:var(--bg); color:var(--text); font-family:-apple-system,"Segoe UI",Roboto,Arial,sans-serif; }
   header { padding:14px 20px; display:flex; justify-content:space-between; align-items:center; }
@@ -15,9 +15,15 @@
   video { width:100%; background:#000; border-radius:8px; }
   .msg { text-align:center; color:var(--text-dim); font-size:13px; margin-top:10px; }
   .qualidade { display:flex; gap:8px; justify-content:center; margin:10px 0; }
-  .qualidade a { font-size:12px; padding:6px 12px; border-radius:6px; border:1px solid #2a2e38;
+  .qualidade a { font-size:12px; padding:6px 12px; border-radius:6px; border:1px solid var(--border);
                  color:var(--text-dim); text-decoration:none; }
   .qualidade a.ativo { background:var(--accent); color:#fff; border-color:var(--accent); }
+  .transporte { display:flex; gap:8px; justify-content:center; align-items:center; flex-wrap:wrap; margin:14px 0; }
+  .transporte button, .transporte a { background:var(--card); border:1px solid var(--border); color:var(--text);
+         padding:7px 12px; border-radius:7px; font-size:13px; cursor:pointer; text-decoration:none; }
+  .transporte button:hover, .transporte a:hover { border-color:var(--accent); }
+  .transporte .velocidade.ativo { background:var(--accent); border-color:var(--accent); color:#fff; }
+  .separador-v { width:1px; height:20px; background:var(--border); margin:0 4px; }
 </style>
 </head>
 <body>
@@ -28,10 +34,32 @@
 <div class="player-wrap">
   <video id="player" controls autoplay muted playsinline></video>
   <div class="msg" id="msg">Conectando ao stream... pode levar alguns segundos (o DVR só começa a mandar vídeo quando alguém pede).</div>
+
+  {% if gravacao %}
+  <div class="transporte">
+    <button onclick="pular(-30)">«« 30s</button>
+    <button onclick="pular(-10)">« 10s</button>
+    <div class="separador-v"></div>
+    <button class="velocidade" data-v="0.5" onclick="velocidade(0.5, this)">0.5x</button>
+    <button class="velocidade ativo" data-v="1" onclick="velocidade(1, this)">1x</button>
+    <button class="velocidade" data-v="2" onclick="velocidade(2, this)">2x</button>
+    <button class="velocidade" data-v="4" onclick="velocidade(4, this)">4x</button>
+    <div class="separador-v"></div>
+    <button onclick="pular(10)">10s »</button>
+    <button onclick="pular(30)">30s »»</button>
+  </div>
+  <div class="transporte">
+    <a href="{{ url_for('gravacoes_baixar', dvr_id=dvr.id, canal=canal, qualidade=qualidade, inicio=inicio, fim=fim) }}">⬇ Baixar este trecho (MP4)</a>
+    {% if filepath %}
+    <a href="{{ url_for('gravacoes_baixar_arquivo', dvr_id=dvr.id, filepath=filepath) }}">⬇ Baixar arquivo original (.dav)</a>
+    {% endif %}
+  </div>
+  {% endif %}
+
   {% if gravacao %}
   <div class="qualidade">
-    <a class="{{ 'ativo' if qualidade == 'extra' }}" href="{{ url_for('gravacoes_assistir', dvr_id=dvr.id, canal=canal, qualidade='extra', inicio=inicio, fim=fim) }}">Extra (compatível)</a>
-    <a class="{{ 'ativo' if qualidade == 'principal' }}" href="{{ url_for('gravacoes_assistir', dvr_id=dvr.id, canal=canal, qualidade='principal', inicio=inicio, fim=fim) }}">Principal (qualidade máxima)</a>
+    <a class="{{ 'ativo' if qualidade == 'extra' }}" href="{{ url_for('gravacoes_assistir', dvr_id=dvr.id, canal=canal, qualidade='extra', inicio=inicio, fim=fim, filepath=filepath) }}">Extra (compatível)</a>
+    <a class="{{ 'ativo' if qualidade == 'principal' }}" href="{{ url_for('gravacoes_assistir', dvr_id=dvr.id, canal=canal, qualidade='principal', inicio=inicio, fim=fim, filepath=filepath) }}">Principal (qualidade máxima)</a>
   </div>
   {% else %}
   <div class="qualidade">
@@ -65,6 +93,34 @@ function iniciar() {
   }
 }
 iniciar();
+
+{% if gravacao %}
+// Avançar/retroceder no playback de gravação não é um "seek" de arquivo
+// local -- o DVR manda o vídeo sequencialmente a partir de um horário.
+// Então "pular" = pedir pro DVR um NOVO trecho, começando no horário
+// ajustado, e recarregar o player nesse novo trecho.
+function pular(segundos) {
+  var inicio = new Date("{{ inicio }}".replace(' ', 'T'));
+  var fim = new Date("{{ fim }}".replace(' ', 'T'));
+  var duracao = fim - inicio;
+  var novoInicio = new Date(inicio.getTime() + segundos * 1000);
+  var novoFim = new Date(novoInicio.getTime() + duracao);
+  function fmt(d) {
+    var pad = n => String(n).padStart(2, '0');
+    return d.getFullYear() + '-' + pad(d.getMonth()+1) + '-' + pad(d.getDate()) + ' ' + pad(d.getHours()) + ':' + pad(d.getMinutes()) + ':' + pad(d.getSeconds());
+  }
+  var url = new URL(window.location.href);
+  url.searchParams.set('inicio', fmt(novoInicio));
+  url.searchParams.set('fim', fmt(novoFim));
+  window.location.href = url.toString();
+}
+
+function velocidade(v, botao) {
+  video.playbackRate = v;
+  document.querySelectorAll('.velocidade').forEach(b => b.classList.remove('ativo'));
+  botao.classList.add('ativo');
+}
+{% endif %}
 </script>
 </body>
 </html>

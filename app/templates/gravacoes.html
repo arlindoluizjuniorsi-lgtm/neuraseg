@@ -76,11 +76,19 @@ function buscar() {
         return;
       }
       var linhas = d.arquivos.map(function (a) {
-        var link = '/dvrs/' + dvrId + '/gravacoes/assistir?canal=' + canal
-                 + '&inicio=' + encodeURIComponent(a.StartTime) + '&fim=' + encodeURIComponent(a.EndTime);
+        var fp = encodeURIComponent(a.FilePath || '');
+        var base = '&inicio=' + encodeURIComponent(a.StartTime) + '&fim=' + encodeURIComponent(a.EndTime);
+        var linkAssistir = '/dvrs/' + dvrId + '/gravacoes/assistir?canal=' + canal + base + '&filepath=' + fp;
+        var linkBaixarTrecho = '/dvrs/' + dvrId + '/gravacoes/baixar?canal=' + canal + base;
+        var linkBaixarArquivo = '/dvrs/' + dvrId + '/gravacoes/baixar-arquivo?filepath=' + fp;
+        var btn = 'style="padding:5px 10px; font-size:12px; margin-right:6px;"';
         return '<tr><td>' + (a.StartTime || '?') + '</td><td>' + (a.EndTime || '?') + '</td>'
              + '<td>' + tamanhoLegivel(a.Length) + '</td>'
-             + '<td><a href="' + link + '" class="btn-secundario" style="padding:5px 12px; font-size:12px;">Assistir</a></td></tr>';
+             + '<td>'
+             +   '<a href="' + linkAssistir + '" class="btn-secundario" ' + btn + '>Assistir</a>'
+             +   '<a href="' + linkBaixarTrecho + '" class="btn-secundario" ' + btn + '>Baixar (MP4)</a>'
+             +   (a.FilePath ? '<a href="' + linkBaixarArquivo + '" class="btn-secundario" ' + btn + '>Original (.dav)</a>' : '')
+             + '</td></tr>';
       }).join('');
       resultadoEl.innerHTML = '<table><tr><th>Início</th><th>Fim</th><th>Tamanho</th><th></th></tr>' + linhas + '</table>';
     })

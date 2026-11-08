@@ -130,6 +130,15 @@
       <a href="{{ url_for('eventos') }}" class="{{ 'ativo' if secao == 'eventos' }}">
         <span class="icone">⚠</span> Eventos
       </a>
+      <a href="{{ url_for('scan_rede') }}" class="{{ 'ativo' if secao == 'scan' }}">
+        <span class="icone">🔎</span> Escanear rede
+      </a>
+      <a href="{{ url_for('senha_lote') }}" class="{{ 'ativo' if secao == 'senha_lote' }}">
+        <span class="icone">🔑</span> Senha em lote
+      </a>
+      <a href="{{ url_for('api_chaves') }}" class="{{ 'ativo' if secao == 'api' }}">
+        <span class="icone">⚙</span> API
+      </a>
       <a href="{{ url_for('dvr_novo') }}" class="{{ 'ativo' if secao == 'novo' }}">
         <span class="icone">＋</span> Novo dispositivo
       </a>

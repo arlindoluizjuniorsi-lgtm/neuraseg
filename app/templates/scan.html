@@ -1,0 +1,49 @@
+{% extends "base.html" %}
+{% block titulo %}Escanear rede{% endblock %}
+{% block subtitulo %}<div class="sub">Procura dispositivos Dahua/Intelbras numa faixa de IP</div>{% endblock %}
+
+{% block content %}
+<div class="alerta alerta-aviso">
+  A VPS só consegue escanear redes que ela alcança diretamente. Pra dispositivos
+  na sua rede de casa (atrás da VPN), esse scan daqui não vai achar nada —
+  nesse caso, escaneie a partir do próprio PC-ponte (peça pro Claude gerar o
+  script local de scan, que roda no Windows e mostra os IPs achados ali mesmo).
+</div>
+
+<div class="card" style="max-width:520px;">
+  <form method="POST">
+    <label>Faixa de IP (CIDR)</label>
+    <input type="text" name="cidr" value="{{ cidr }}" placeholder="192.168.1.0/24" required>
+    <div class="dica" style="font-size:12px; color:var(--text-dim2); margin-top:4px;">Máximo /22 (1024 endereços). Pode levar alguns segundos.</div>
+    <button class="btn" type="submit" style="margin-top:16px;">Escanear</button>
+  </form>
+</div>
+
+{% if erro %}
+<div class="alerta alerta-erro" style="margin-top:16px;">{{ erro }}</div>
+{% endif %}
+
+{% if resultados is not none %}
+<h3 style="font-size:13px; color:var(--text-dim); text-transform:uppercase; margin:24px 0 10px;">
+  {{ resultados|length }} dispositivo(s) encontrado(s)
+</h3>
+{% if not resultados %}
+<div class="vazio">Nenhum dispositivo Dahua/Intelbras respondeu nessa faixa.</div>
+{% else %}
+<div class="card" style="padding:0;">
+  <table>
+    <tr><th>IP</th><th>Porta</th><th>Status</th><th></th></tr>
+    {% for r in resultados %}
+    <tr>
+      <td>{{ r.ip }}</td>
+      <td>{{ r.porta }}</td>
+      <td>{{ 'Pede login (normal)' if r.precisa_login else 'Responde sem login' }}</td>
+      <td><a class="btn-secundario" style="padding:5px 12px; font-size:12px;"
+             href="{{ url_for('dvr_novo') }}?host={{ r.ip }}&porta_http={{ r.porta }}">Cadastrar</a></td>
+    </tr>
+    {% endfor %}
+  </table>
+</div>
+{% endif %}
+{% endif %}
+{% endblock %}
