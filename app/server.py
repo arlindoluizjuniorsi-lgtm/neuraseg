@@ -1,4 +1,5 @@
 import hashlib
+import json
 import logging
 import os
 import re
@@ -112,9 +113,13 @@ def init_db():
             usuario_id INTEGER NOT NULL,
             nome TEXT NOT NULL,
             cams TEXT NOT NULL,
-            criado_em TEXT NOT NULL
+            criado_em TEXT NOT NULL,
+            layout_n INTEGER NOT NULL DEFAULT 9
         )"""
     )
+    colunas_mp = {r["name"] for r in conn.execute("PRAGMA table_info(mosaico_presets)")}
+    if "layout_n" not in colunas_mp:
+        conn.execute("ALTER TABLE mosaico_presets ADD COLUMN layout_n INTEGER NOT NULL DEFAULT 9")
     conn.execute(
         """CREATE TABLE IF NOT EXISTS usuarios (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -856,49 +861,52 @@ def dvr_live_grade(dvr_id):
 @app.route("/mosaico")
 @login_required
 def mosaico():
-    """Grade customizável com câmeras de qualquer DVR liberado -- a
-    seleção fica guardada na própria URL (?cams=dvrId-canal,dvrId-canal),
-    então dá pra favoritar/compartilhar um mosaico específico."""
+    """Central de monitoramento: árvore de DVRs/câmeras com arrastar-e-soltar
+    pra montar um mosaico (1/4/9/16/25 posições), com vídeo ao vivo de
+    verdade em cada posição e favoritos salvos por usuário no banco."""
     usuario = usuario_atual()
+    if not papel_pode(usuario["papel"], "live"):
+        return "Acesso negado", 403
     dvrs = dvrs_do_usuario(usuario)
-    selecionadas = set()
-    for par in request.args.get("cams", "").split(","):
-        if "-" in par:
-            d, c = par.split("-", 1)
-            if d.isdigit() and c.isdigit():
-                selecionadas.add((int(d), int(c)))
-    cameras = []
-    for dvr in dvrs:
-        for i in range(1, dvr["canais"] + 1):
-            if (dvr["id"], i) in selecionadas:
-                cameras.append({"dvr_id": dvr["id"], "canal": i, "titulo": f"{dvr['nome']} — Canal {i}"})
+    dvrs_js = [
+        {
+            "id": dvr["id"],
+            "name": dvr["nome"],
+            "cams": [[f"{dvr['id']}:{i}", f"CAM {i:02d}"] for i in range(1, dvr["canais"] + 1)],
+        }
+        for dvr in dvrs
+    ]
     conn = get_conn()
     presets = conn.execute(
         "SELECT * FROM mosaico_presets WHERE usuario_id = ? ORDER BY nome", (usuario["id"],)
     ).fetchall()
     conn.close()
-    return render_template(
-        "mosaico.html", dvrs=dvrs, cameras=cameras, selecionadas=selecionadas, presets=presets,
-        cams_atual=request.args.get("cams", ""), secao="mosaico",
-    )
+    presets_js = [
+        {"id": p["id"], "name": p["nome"], "n": p["layout_n"], "slots": json.loads(p["cams"])}
+        for p in presets
+    ]
+    return render_template("mosaico.html", dvrs_js=dvrs_js, presets_js=presets_js, secao="mosaico")
 
 
 @app.route("/mosaico/presets", methods=["POST"])
 @login_required
 def mosaico_preset_salvar():
     usuario = usuario_atual()
-    nome = request.form.get("nome", "").strip()
-    cams = request.form.get("cams", "").strip()
-    if not nome or not cams:
-        return redirect(url_for("mosaico"))
+    dados = request.get_json(force=True, silent=True) or {}
+    nome = (dados.get("nome") or "").strip()
+    n = int(dados.get("n") or 9)
+    slots = dados.get("slots") or []
+    if not nome:
+        return jsonify({"erro": "Informe um nome"}), 400
     conn = get_conn()
     conn.execute(
-        "INSERT INTO mosaico_presets (usuario_id, nome, cams, criado_em) VALUES (?, ?, ?, ?)",
-        (usuario["id"], nome, cams, datetime.now().isoformat()),
+        "INSERT INTO mosaico_presets (usuario_id, nome, cams, layout_n, criado_em) VALUES (?, ?, ?, ?, ?)",
+        (usuario["id"], nome, json.dumps(slots), n, datetime.now().isoformat()),
     )
+    novo_id = conn.execute("SELECT last_insert_rowid() AS id").fetchone()["id"]
     conn.commit()
     conn.close()
-    return redirect(url_for("mosaico", cams=cams))
+    return jsonify({"ok": True, "id": novo_id})
 
 
 @app.route("/mosaico/presets/<int:preset_id>/excluir", methods=["POST"])
@@ -909,7 +917,7 @@ def mosaico_preset_excluir(preset_id):
     conn.execute("DELETE FROM mosaico_presets WHERE id = ? AND usuario_id = ?", (preset_id, usuario["id"]))
     conn.commit()
     conn.close()
-    return redirect(url_for("mosaico"))
+    return jsonify({"ok": True})
 
 
 @app.route("/live-hls/<path:subpath>")

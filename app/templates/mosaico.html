@@ -1,109 +1,199 @@
-{% extends "base.html" %}
-{% block titulo %}Mosaico ao vivo{% endblock %}
-{% block subtitulo %}<div class="sub">Monte uma grade com câmeras de qualquer dispositivo liberado pra você</div>{% endblock %}
-{% block head_extra %}
+<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>NeuraSeg | Monitoramento</title>
+<link rel="icon" href="{{ url_for('static', filename='img/favicon.png') }}">
 <script src="https://cdn.jsdelivr.net/npm/hls.js@1/dist/hls.min.js"></script>
-{% endblock %}
-{% block topbar_acoes %}
-  {% if cameras %}
-  <button class="btn-secundario" onclick="salvarFavorito()">★ Salvar favorito</button>
-  {% endif %}
-  <button class="btn-secundario" onclick="document.getElementById('seletor').classList.toggle('aberto')">⚙ Escolher câmeras</button>
-{% endblock %}
-
-{% block content %}
-{% if presets %}
-<div class="favoritos">
-  {% for p in presets %}
-  <div class="favorito-chip {{ 'ativo' if p.cams == cams_atual }}">
-    <a href="{{ url_for('mosaico', cams=p.cams) }}">★ {{ p.nome }}</a>
-    <form method="POST" action="{{ url_for('mosaico_preset_excluir', preset_id=p.id) }}" onsubmit="return confirm('Remover o favorito \"{{ p.nome }}\"?');">
-      <button type="submit" title="Remover">✕</button>
-    </form>
-  </div>
-  {% endfor %}
-</div>
-{% endif %}
-
-<div id="seletor" class="card seletor {{ 'aberto' if not cameras }}">
-  <form method="GET" id="formSelecao">
-    {% for dvr in dvrs %}
-    <div class="grupo-dvr">
-      <div class="grupo-dvr-titulo">{{ dvr.nome }}</div>
-      <div class="grupo-dvr-canais">
-        {% for i in range(1, dvr.canais + 1) %}
-        <label class="chip">
-          <input type="checkbox" name="cam" value="{{ dvr.id }}-{{ i }}" {{ 'checked' if (dvr.id, i) in selecionadas }}>
-          Canal {{ i }}
-        </label>
-        {% endfor %}
-      </div>
-    </div>
-    {% endfor %}
-    {% if not dvrs %}<div class="vazio">Nenhum dispositivo liberado pra você ainda.</div>{% endif %}
-    <button class="btn" type="submit" style="margin-top:14px;">Montar mosaico</button>
-  </form>
-</div>
-
-<div id="grade" class="grade-cameras"></div>
-{% if not cameras %}<div class="vazio">Escolha as câmeras acima pra montar o mosaico.</div>{% endif %}
-
 <style>
-  .seletor { display: none; margin-bottom: 20px; }
-  .seletor.aberto { display: block; }
-  .grupo-dvr { margin-bottom: 14px; }
-  .grupo-dvr-titulo { font-size: 13px; font-weight: 600; margin-bottom: 8px; }
-  .grupo-dvr-canais { display: flex; flex-wrap: wrap; gap: 8px; }
-  .chip { display: flex; align-items: center; gap: 6px; background: var(--bg-elevado); border: 1px solid var(--border);
-          border-radius: 7px; padding: 6px 10px; font-size: 12.5px; cursor: pointer; }
-  .chip input { width: auto; }
-  .favoritos { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 18px; }
-  .favorito-chip { display: flex; align-items: center; gap: 2px; background: var(--card); border: 1px solid var(--border);
-                    border-radius: 999px; overflow: hidden; }
-  .favorito-chip.ativo { border-color: var(--accent); }
-  .favorito-chip a { padding: 7px 6px 7px 14px; font-size: 12.5px; text-decoration: none; color: var(--text); }
-  .favorito-chip form { display: contents; }
-  .favorito-chip button { background: none; border: none; color: var(--text-dim2); cursor: pointer; padding: 7px 12px 7px 4px; font-size: 12px; }
-  .favorito-chip button:hover { color: var(--off); }
-  .grade-cameras { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 14px; }
-  .tile-camera { position: relative; background: #000; border: 1px solid var(--border); border-radius: var(--radius);
-                 overflow: hidden; aspect-ratio: 16/9; }
-  .tile-camera video { width: 100%; height: 100%; object-fit: cover; cursor: pointer; display: block; }
-  .tile-legenda { position: absolute; left: 0; bottom: 0; right: 0; padding: 6px 10px; font-size: 12px;
-                  background: linear-gradient(transparent, rgba(0,0,0,.75)); color: #fff; }
-  .tile-msg { position: absolute; top: 50%; left: 0; right: 0; transform: translateY(-50%); text-align: center;
-              font-size: 12px; color: var(--text-dim); }
-</style>
-{% endblock %}
-
-{% block scripts %}
-<script src="{{ url_for('static', filename='js/grade.js') }}"></script>
+*{box-sizing:border-box} :root{--o:#ff7900;--bg:#090b0f;--p:#141920;--line:#2d3540;--muted:#9ba6b5;--green:#20c77a}html,body{margin:0;height:100%;background:var(--bg);color:#f3f5f7;font:14px 'Segoe UI',Arial,sans-serif;overflow:hidden}button,select,input{font:inherit;color:inherit}button{cursor:pointer}.top{height:82px;display:flex;align-items:center;gap:28px;padding:0 24px;background:linear-gradient(90deg,#17110d,#0b0e12);border-bottom:2px solid #7d3e0a}.brand{display:flex;align-items:center;gap:12px;min-width:250px}.shield{width:48px;height:52px;display:grid;place-items:center;font-size:26px}.shield img{width:100%;height:100%;object-fit:contain}.brand b{font-size:27px}.brand b span{color:var(--o)}.brand small{display:block;font-size:9px;letter-spacing:1.5px;color:#b8bec7;margin-top:3px}nav{display:flex;gap:8px;flex:1}nav button,nav a,.toolbar button,footer button{border:1px solid #343c47;border-radius:9px;background:linear-gradient(#1b2028,#11161c);padding:10px 13px;font-size:12px;white-space:nowrap;text-decoration:none;color:#f3f5f7;display:inline-flex;align-items:center}nav button.active{background:linear-gradient(110deg,#9e4300,#f06b00);border-color:var(--o)}nav button:hover,nav a:hover,.toolbar button:hover,footer button:hover{border-color:var(--o)}.online{font-size:12px;white-space:nowrap}.online i,.summary i{display:inline-block;width:9px;height:9px;background:var(--green);border-radius:50%;margin-right:7px}.online span{margin-left:12px;color:#aeb7c3}.layout{height:calc(100vh - 82px);display:flex}.sidebar{width:290px;flex:none;background:#10141a;border-right:1px solid var(--line);display:flex;flex-direction:column;padding:12px 10px;min-height:0}.sidebar h3{font-size:13px;margin:5px 8px 12px}.sidebar input{width:100%;height:38px;border:1px solid #3a424d;border-radius:8px;background:#0a0e13;padding:0 11px;outline:none}.tree{overflow:auto;flex:1;padding-top:10px}.dvr{font-weight:700;padding:9px 7px;font-size:12px;cursor:pointer}.dvr em{float:right;width:8px;height:8px;border-radius:50%;background:var(--green);margin:4px}.dvr em.off{background:#626b77}.cam{padding:7px 8px 7px 27px;color:#c2cad4;font-size:11px;cursor:grab;border-radius:5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.cam:hover{background:#302113;color:white}.favs{border-top:1px solid var(--line);padding-top:8px;max-height:165px;overflow:auto}.favs h3{display:flex;justify-content:space-between;color:#ffad36}.favs h3 button{background:none;border:0;color:var(--o);font-size:20px}.favitem{padding:8px;border-radius:6px;font-size:11px;cursor:pointer;color:#d2d8e0}.favitem:hover{background:#382311}.favitem button{float:right;background:none;border:0;color:#aaa}main{flex:1;min-width:0;display:flex;flex-direction:column;padding:11px 13px 0}.toolbar{height:51px;flex:none;display:flex;align-items:center;gap:9px;padding:0 8px;background:#151a21;border:1px solid var(--line);border-radius:9px;margin-bottom:9px}.layouts{display:flex;gap:3px}.layouts button{width:34px;padding:8px}.layouts button.chosen{background:linear-gradient(130deg,#ff9200,#e65c00);border-color:var(--o)}select{height:35px;background:#11161d;border:1px solid #38414d;border-radius:8px;padding:0 9px;font-size:11px}.grow{flex:1}.camera-grid{flex:1;min-height:0;display:grid;gap:7px;grid-template-columns:repeat(3,minmax(0,1fr));grid-template-rows:repeat(3,minmax(0,1fr))}.g1{grid-template-columns:1fr;grid-template-rows:1fr}.g4{grid-template-columns:repeat(2,1fr);grid-template-rows:repeat(2,1fr)}.g9{grid-template-columns:repeat(3,1fr);grid-template-rows:repeat(3,1fr)}.g16{grid-template-columns:repeat(4,1fr);grid-template-rows:repeat(4,1fr)}.g25{grid-template-columns:repeat(5,1fr);grid-template-rows:repeat(5,1fr)}.tile{display:flex;flex-direction:column;min-height:0;min-width:0;border:1px solid #39424d;border-radius:5px;overflow:hidden;background:#070a0e}.tile.selected{border:2px solid var(--o);box-shadow:0 0 12px #ff790033}.tilehead{height:26px;flex:none;background:#171c23;display:flex;align-items:center;gap:7px;padding:0 8px;font-size:11px}.tilehead i{width:8px;height:8px;border-radius:50%;background:var(--green);flex-shrink:0}.tilehead i.off{background:#f45b5b}.tilehead span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.hd{margin-left:auto;border:1px solid #77818e;border-radius:3px;padding:1px 4px;font-size:9px;flex-shrink:0}.screen{position:relative;flex:1;min-height:0;display:grid;place-items:center;background:radial-gradient(ellipse at center,#28313b,#11161d 58%,#07090c);color:#778494;font-size:clamp(20px,2.4vw,34px)}.screen video{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;background:#000;cursor:pointer}.screen small{position:absolute;bottom:6px;left:7px;background:#0009;color:#e5e9ee;padding:3px 5px;border-radius:3px;font-size:9px;z-index:1}.empty{border:1px dashed #596371;border-radius:5px;background:#10151b;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;color:#adb7c4;text-align:center;cursor:pointer}.empty:hover{border-color:var(--o)}.plus{border:2px solid #aab4c0;border-radius:50%;width:38px;height:38px;font-size:26px;display:grid;place-items:center}.empty b{font-size:12px}.empty small{font-size:10px;max-width:180px;line-height:1.4}footer{height:60px;flex:none;display:flex;align-items:center;justify-content:space-between;gap:12px;border-top:1px solid #333b46;margin-top:9px}.summary{font-size:11px;white-space:nowrap}.summary b{color:#59616d;margin:0 7px}.controls,.actions{display:flex;align-items:center;gap:7px}.controls input{width:80px;accent-color:var(--o)}.controls button{padding:8px 11px}.actions select{max-width:125px}.actions button{padding:9px 10px}.footnote{height:24px;flex:none;border-top:1px solid #202630;color:#687383;font-size:9px;display:flex;align-items:center;justify-content:space-between}.backdrop{display:none;position:fixed;inset:0;background:#000b;z-index:10;align-items:center;justify-content:center;padding:15px}.backdrop.open{display:flex}.modal{width:min(420px,100%);background:#171d25;border:1px solid #704116;border-radius:14px;padding:25px;position:relative}.x{position:absolute;right:12px;top:8px;border:0;background:none;font-size:24px}.star{font-size:28px;color:var(--o)}.modal h2{margin:7px 0}.modal p{color:var(--muted);font-size:12px;line-height:1.5}.modal label{display:block;font-size:12px;margin:17px 0 7px}.modal input{width:100%;height:40px;background:#0b1016;border:1px solid #39424d;border-radius:7px;padding:0 10px}.modal-actions{display:flex;justify-content:flex-end;gap:8px;margin-top:18px}.modal-actions button{padding:9px 12px;border:1px solid #39424d;border-radius:7px;background:#202630}.modal-actions .primary{background:linear-gradient(100deg,#ff9300,#f56800);border:0;color:#1b1209;font-weight:700}#toast{position:fixed;bottom:20px;left:50%;transform:translate(-50%,20px);opacity:0;background:#202832;border:1px solid #536071;border-radius:8px;padding:11px 16px;font-size:12px;transition:.2s;pointer-events:none;z-index:20}#toast.show{opacity:1;transform:translate(-50%,0)}.fullscreen{position:fixed;inset:0;z-index:30;background:#05070a;display:grid;place-items:center;color:#9ba6b5;font-size:40px}.fullscreen video{width:100%;height:100%;object-fit:contain;background:#000}.fullscreen button{position:absolute;right:20px;top:20px;padding:10px;background:#252d37;border:1px solid #657080;border-radius:7px;z-index:1;font-size:14px}
+@media(max-width:1100px){.brand{min-width:190px}nav button{padding:9px;font-size:11px}.online{display:none}.sidebar{width:245px}.actions button{font-size:10px}}
+@media(max-width:760px){html,body{overflow:auto}.top{height:auto;min-height:70px;flex-wrap:wrap;padding:10px}.brand{flex:1}nav{order:3;width:100%;overflow:auto}.layout{height:auto;min-height:calc(100vh - 110px);display:block}.sidebar{width:100%;max-height:270px}.tree{max-height:105px}.favs{max-height:90px}main{height:680px;padding:8px}.toolbar{overflow-x:auto}.camera-grid.g16,.camera-grid.g25{grid-template-columns:repeat(2,1fr);grid-template-rows:repeat(2,1fr)}.camera-grid.g16 .tile:nth-child(n+5),.camera-grid.g25 .tile:nth-child(n+5){display:none}.camera-grid.g9{grid-template-columns:repeat(2,1fr);grid-template-rows:repeat(3,1fr)}footer{height:auto;flex-wrap:wrap;padding:8px 0}.summary{width:100%;text-align:center}.controls,.actions{margin:auto}.footnote span{display:none}}
+</style></head><body>
+<header class="top">
+  <div class="brand"><div class="shield"><img src="{{ url_for('static', filename='img/logo_icone.png') }}" alt="NeuraSeg"></div><div><b>Neura<span>Seg</span></b><small>GESTÃO INTELIGENTE DE DVRs</small></div></div>
+  <nav>
+    <button class="active">▣ Monitoramento</button>
+    <a href="{{ url_for('eventos') }}">♧ Eventos</a>
+    <button id="favNav">☆ Favoritos</button>
+    <a href="{{ url_for('dashboard') }}">↩ Painel</a>
+  </nav>
+  <div class="online"><i></i> Sistema Online <span id="clock"></span></div>
+</header>
+<div class="layout"><aside class="sidebar"><h3>▣ DISPOSITIVOS</h3><input id="search" placeholder="Buscar dispositivos ou câmeras..."><div id="tree" class="tree"></div><div class="favs"><h3>★ FAVORITOS <button id="newFav">＋</button></h3><div id="favList"></div></div></aside>
+<main><div class="toolbar"><div class="layouts"><button data-n="1">▣</button><button data-n="4">▦</button><button class="chosen" data-n="9">▦</button><button data-n="16">▦</button><button data-n="25">▦</button></div><select id="qualidadeSel"><option value="extra">Fluxo Extra (compatível)</option><option value="principal">Fluxo Principal</option></select><span class="grow"></span><select id="favSelect"><option value="">☆ Favoritos</option></select><button id="capture">▣ Capturar</button><button id="full">⛶</button></div>
+<div id="grid" class="camera-grid g9"></div>
+<footer><div class="summary"><i></i> Conectado <b>│</b> <span id="dvrCount"></span> <b>│</b> <span id="camCount"></span></div><div class="controls"><button data-msg="Controle de reprodução depende do player conectado">Ⅱ</button><button data-msg="Controle de reprodução depende do player conectado">■</button><button data-msg="Áudio depende do player conectado">◖))</button></div><div class="actions"><select id="bottomLayout"><option value="9">Layout 3 × 3</option><option value="1">Layout 1 × 1</option><option value="4">Layout 2 × 2</option><option value="16">Layout 4 × 4</option><option value="25">Layout 5 × 5</option></select><button id="save">♧ Salvar Layout</button></div></footer><div class="footnote">NeuraSeg · Central de Monitoramento <span>Vídeo ao vivo real via HLS -- arraste uma câmera da lista pra qualquer posição.</span></div></main></div>
+<div id="modal" class="backdrop"><section class="modal"><button class="x" id="close">×</button><div class="star">☆</div><h2>Salvar como favorito</h2><p>Guarde a seleção e a posição das câmeras para abrir este mosaico novamente.</p><label>Nome do favorito</label><input id="favName" placeholder="Ex.: Minha Casa, Escritório..."><div class="modal-actions"><button id="cancel">Cancelar</button><button class="primary" id="confirm">Salvar favorito</button></div></section></div><div id="toast"></div>
 <script>
-// o form usa GET pra refletir a seleção na URL (?cams=1-1,2-3) --
-// isso faz o mosaico ficar favoritável/compartilhável.
-document.getElementById('formSelecao').addEventListener('submit', function (e) {
-  e.preventDefault();
-  var marcados = Array.from(document.querySelectorAll('input[name="cam"]:checked')).map(c => c.value);
-  window.location.href = '/mosaico?cams=' + encodeURIComponent(marcados.join(','));
-});
+const dvrs = {{ dvrs_js | tojson }};
+const cams = dvrs.flatMap(d => d.cams.map(c => ({id: c[0], name: c[1], dvr: d.name, dvrId: d.id, online: null})));
+let n = 9, slots = Array(25).fill(null), selected = 0, favorites = {{ presets_js | tojson }};
+const $ = id => document.getElementById(id), find = id => cams.find(c => c.id === id);
+const tocadores = {};
 
-var container = document.getElementById('grade');
-var cameras = {{ cameras | tojson }};
-cameras.forEach(function (c) {
-  montarTileCamera(container, c.dvr_id, c.canal, c.titulo, 'extra');
-});
+function toast(s) { let t = $("toast"); t.textContent = s; t.classList.add("show"); clearTimeout(toast.timer); toast.timer = setTimeout(() => t.classList.remove("show"), 2400); }
 
-function salvarFavorito() {
-  var nome = prompt('Nome desse mosaico (ex: "Câmeras da frente"):');
-  if (!nome) return;
-  var form = document.createElement('form');
-  form.method = 'POST';
-  form.action = '/mosaico/presets';
-  form.innerHTML =
-    '<input type="hidden" name="nome" value="' + nome.replace(/"/g, '&quot;') + '">' +
-    '<input type="hidden" name="cams" value="{{ cams_atual }}">';
-  document.body.appendChild(form);
-  form.submit();
+function tree(q = "") {
+  $("tree").innerHTML = "";
+  dvrs.forEach(d => {
+    let matches = d.cams.filter(c => (d.name + c[1]).toLowerCase().includes(q.toLowerCase()));
+    if (!matches.length && !d.name.toLowerCase().includes(q.toLowerCase())) return;
+    let online = find(d.cams[0] ? d.cams[0][0] : "")?.online;
+    let group = document.createElement("div");
+    let head = document.createElement("div");
+    head.className = "dvr";
+    head.innerHTML = `⌄ ▣ ${d.name}<em class="${online === false ? 'off' : ''}"></em>`;
+    let list = document.createElement("div");
+    matches.forEach(c => {
+      let camObj = find(c[0]);
+      let el = document.createElement("div");
+      el.className = "cam";
+      el.draggable = true;
+      el.textContent = "▣  " + c[1] + (camObj.online === false ? "   · OFFLINE" : "");
+      el.ondragstart = e => e.dataTransfer.setData("camera", c[0]);
+      el.onclick = () => { let i = slots.slice(0, n).findIndex(x => !x); if (i < 0) i = selected; slots[i] = c[0]; selected = i; render(); };
+      list.append(el);
+    });
+    head.onclick = () => list.hidden = !list.hidden;
+    group.append(head, list);
+    $("tree").append(group);
+  });
 }
+
+function pararTile(i) {
+  if (tocadores[i]) { try { tocadores[i].destroy(); } catch (e) {} delete tocadores[i]; }
+}
+
+function montarVideo(video, dvrId, canal, qualidade) {
+  fetch('/api/dvrs/' + dvrId + '/live/' + canal + '/preparar?qualidade=' + qualidade)
+    .then(r => r.json())
+    .then(d => {
+      if (d.erro) { toast(d.erro); return; }
+      if (window.Hls && Hls.isSupported()) {
+        let hls = new Hls({ manifestLoadingMaxRetry: 5, manifestLoadingRetryDelay: 1500 });
+        hls.loadSource(d.path_hls);
+        hls.attachMedia(video);
+        hls.on(Hls.Events.MANIFEST_PARSED, () => video.play());
+        return hls;
+      } else if (video.canPlayType('application/vnd.apple.mpegurl')) {
+        video.src = d.path_hls;
+      }
+    });
+  return null;
+}
+
+function render() {
+  let g = $("grid");
+  g.className = "camera-grid g" + n;
+  g.innerHTML = "";
+  Object.keys(tocadores).forEach(i => pararTile(i));
+  let qualidade = $("qualidadeSel").value;
+  for (let i = 0; i < n; i++) {
+    let c = slots[i] ? find(slots[i]) : null;
+    if (!c) {
+      let e = document.createElement("div");
+      e.className = "empty";
+      e.innerHTML = '<div class="plus">+</div><b>Adicionar Câmera</b><small>Arraste um canal da lista lateral para este espaço</small>';
+      e.ondragover = x => { x.preventDefault(); e.style.borderColor = "var(--o)"; };
+      e.ondragleave = () => e.style.borderColor = "";
+      e.ondrop = x => { x.preventDefault(); slots[i] = x.dataTransfer.getData("camera"); selected = i; render(); };
+      e.onclick = () => { selected = i; toast("Selecione uma câmera na lista de dispositivos."); };
+      g.append(e);
+      continue;
+    }
+    let tile = document.createElement("div");
+    tile.className = "tile" + (selected === i ? " selected" : "");
+    tile.innerHTML = `<div class="tilehead"><i class="${c.online === false ? 'off' : ''}"></i><span>${c.name}</span><b class="hd">HD</b></div><div class="screen"><video muted playsinline autoplay></video><small>${c.dvr}</small></div>`;
+    tile.querySelector(".tilehead").onclick = () => { selected = i; render(); };
+    let video = tile.querySelector("video");
+    tocadores[i] = montarVideo(video, c.dvrId, c.id.split(":")[1], qualidade);
+    video.onclick = () => { selected = i; document.querySelectorAll('.tile').forEach(t => t.classList.remove('selected')); tile.classList.add('selected'); };
+    video.ondblclick = () => abrirFullscreen(c, qualidade);
+    tile.ondragover = e => e.preventDefault();
+    tile.ondrop = e => { e.preventDefault(); slots[i] = e.dataTransfer.getData("camera"); selected = i; render(); };
+    g.append(tile);
+  }
+}
+
+function abrirFullscreen(c, qualidade) {
+  let x = document.createElement("div");
+  x.className = "fullscreen";
+  x.innerHTML = `<button>Fechar ✕</button><video muted playsinline autoplay controls></video>`;
+  x.querySelector("button").onclick = () => { try { hlsFull.destroy(); } catch (e) {} x.remove(); };
+  document.body.append(x);
+  var hlsFull = montarVideo(x.querySelector("video"), c.dvrId, c.id.split(":")[1], qualidade);
+}
+
+function setLayout(v) { n = v; document.querySelectorAll("[data-n]").forEach(b => b.classList.toggle("chosen", +b.dataset.n === n)); $("bottomLayout").value = n; render(); }
+
+function save() {
+  let name = $("favName").value.trim();
+  if (!name) return toast("Informe um nome para o favorito.");
+  fetch('/mosaico/presets', { method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({ nome: name, n: n, slots: slots.slice(0, n) }) })
+    .then(r => r.json())
+    .then(d => {
+      if (d.erro) return toast(d.erro);
+      favorites.push({ id: d.id, name: name, n: n, slots: slots.slice(0, n) });
+      drawFavs();
+      $("modal").classList.remove("open");
+      toast("Favorito salvo!");
+    });
+}
+
+function drawFavs() {
+  $("favList").innerHTML = "";
+  $("favSelect").innerHTML = '<option value="">☆ Favoritos</option>';
+  favorites.forEach((f, i) => {
+    let el = document.createElement("div");
+    el.className = "favitem";
+    el.innerHTML = "★ " + f.name + " <button>×</button>";
+    el.querySelector("button").onclick = e => {
+      e.stopPropagation();
+      fetch('/mosaico/presets/' + f.id + '/excluir', { method: 'POST' }).then(() => { favorites.splice(i, 1); drawFavs(); });
+    };
+    el.onclick = () => load(i);
+    $("favList").append(el);
+    let op = document.createElement("option");
+    op.value = i; op.textContent = f.name;
+    $("favSelect").append(op);
+  });
+}
+
+function load(i) {
+  let f = favorites[i];
+  if (!f) return;
+  slots = Array(25).fill(null);
+  f.slots.forEach((x, j) => slots[j] = x);
+  setLayout(f.n);
+  $("favSelect").value = i;
+  toast("Favorito carregado: " + f.name);
+}
+
+document.querySelectorAll("[data-n]").forEach(b => b.onclick = () => setLayout(+b.dataset.n));
+$("bottomLayout").onchange = e => setLayout(+e.target.value);
+$("search").oninput = e => tree(e.target.value);
+$("qualidadeSel").onchange = () => render();
+$("newFav").onclick = $("save").onclick = () => $("modal").classList.add("open");
+$("close").onclick = $("cancel").onclick = () => $("modal").classList.remove("open");
+$("confirm").onclick = save;
+$("favSelect").onchange = e => { if (e.target.value !== "") load(+e.target.value); };
+$("favNav").onclick = () => favorites.length ? load(0) : toast("Crie seu primeiro favorito em Salvar Layout.");
+$("capture").onclick = () => {
+  let c = slots[selected] ? find(slots[selected]) : null;
+  if (!c) return toast("Selecione uma câmera com vídeo primeiro.");
+  window.open('/dvrs/' + c.dvrId + '/snapshot?canal=' + c.id.split(":")[1], '_blank');
+};
+$("full").onclick = () => document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen?.();
+document.querySelectorAll("[data-msg]").forEach(b => b.onclick = () => toast(b.dataset.msg));
+$("dvrCount").textContent = "DVRs: " + dvrs.length;
+$("camCount").textContent = "Câmeras: " + cams.length;
+drawFavs(); tree(); setLayout(9);
+function clock() { $("clock").textContent = new Date().toLocaleTimeString('pt-BR') + " " + new Date().toLocaleDateString('pt-BR'); }
+clock(); setInterval(clock, 1000);
+
+// checa status online de cada DVR (pra bolinha verde/cinza na árvore)
+dvrs.forEach(d => {
+  fetch('/api/dvrs/' + d.id + '/status').then(r => r.json()).then(st => {
+    cams.forEach(c => { if (c.dvrId === d.id) c.online = st.online; });
+    tree($("search").value);
+  });
+});
 </script>
-{% endblock %}
+</body></html>
