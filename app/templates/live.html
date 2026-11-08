@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>NeuraSeg — {{ dvr.nome }} / Canal {{ canal }}</title>
+<title>NeuraSeg — {{ dvr.nome }} / Canal {{ canal }}{{ ' (gravação)' if gravacao }}</title>
 <script src="https://cdn.jsdelivr.net/npm/hls.js@1/dist/hls.min.js"></script>
 <style>
   :root { --bg:#0f1115; --text:#e8e9ec; --text-dim:#9096a3; --accent:#4f8cff; }
@@ -14,6 +14,10 @@
   .player-wrap { max-width:960px; margin:0 auto; padding:0 16px; position:relative; }
   video { width:100%; background:#000; border-radius:8px; }
   .msg { text-align:center; color:var(--text-dim); font-size:13px; margin-top:10px; }
+  .qualidade { display:flex; gap:8px; justify-content:center; margin:10px 0; }
+  .qualidade a { font-size:12px; padding:6px 12px; border-radius:6px; border:1px solid #2a2e38;
+                 color:var(--text-dim); text-decoration:none; }
+  .qualidade a.ativo { background:var(--accent); color:#fff; border-color:var(--accent); }
 </style>
 </head>
 <body>
@@ -24,6 +28,20 @@
 <div class="player-wrap">
   <video id="player" controls autoplay muted playsinline></video>
   <div class="msg" id="msg">Conectando ao stream... pode levar alguns segundos (o DVR só começa a mandar vídeo quando alguém pede).</div>
+  {% if gravacao %}
+  <div class="qualidade">
+    <a class="{{ 'ativo' if qualidade == 'extra' }}" href="{{ url_for('gravacoes_assistir', dvr_id=dvr.id, canal=canal, qualidade='extra', inicio=inicio, fim=fim) }}">Extra (compatível)</a>
+    <a class="{{ 'ativo' if qualidade == 'principal' }}" href="{{ url_for('gravacoes_assistir', dvr_id=dvr.id, canal=canal, qualidade='principal', inicio=inicio, fim=fim) }}">Principal (qualidade máxima)</a>
+  </div>
+  {% else %}
+  <div class="qualidade">
+    <a class="{{ 'ativo' if qualidade == 'extra' }}" href="{{ url_for('live_canal', dvr_id=dvr.id, canal=canal, qualidade='extra') }}">Extra (compatível)</a>
+    <a class="{{ 'ativo' if qualidade == 'principal' }}" href="{{ url_for('live_canal', dvr_id=dvr.id, canal=canal, qualidade='principal') }}">Principal (qualidade máxima)</a>
+  </div>
+  {% endif %}
+  {% if qualidade == 'principal' %}
+  <div class="msg">A qualidade Principal costuma vir em H265 -- se não carregar, seu navegador provavelmente não decodifica esse formato. Use "Extra" nesse caso.</div>
+  {% endif %}
 </div>
 
 <script>

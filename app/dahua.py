@@ -13,6 +13,8 @@ se a resposta não for 2xx -- sem precisar o usuário nos dizer qual é.
 """
 from __future__ import annotations
 
+from datetime import datetime
+
 import requests
 from requests.auth import HTTPBasicAuth, HTTPDigestAuth
 
@@ -159,3 +161,67 @@ class DahuaClient:
             f"rtsp://{usuario}:{senha}@{self.host}:{self.porta_rtsp}"
             f"/cam/realmonitor?channel={canal}&subtype={subtipo}"
         )
+
+    def url_rtsp_playback(self, canal: int, inicio: datetime, fim: datetime, subtipo: int = 0) -> str:
+        """Monta a URL RTSP de PLAYBACK (reprodução de gravação) -- igual o
+        live, mas o DVR manda o trecho gravado entre inicio e fim em vez do
+        que está acontecendo agora."""
+        from urllib.parse import quote
+        usuario = quote(self.usuario, safe="")
+        senha = quote(self.senha, safe="")
+        fmt = "%Y_%m_%d_%H_%M_%S"
+        return (
+            f"rtsp://{usuario}:{senha}@{self.host}:{self.porta_rtsp}"
+            f"/cam/playback?channel={canal}&subtype={subtipo}"
+            f"&starttime={inicio.strftime(fmt)}&endtime={fim.strftime(fmt)}"
+        )
+
+    def listar_gravacoes(self, canal: int, inicio: datetime, fim: datetime) -> list[dict]:
+        """Lista os arquivos gravados desse canal no intervalo pedido, usando
+        o fluxo stateful do mediaFileFind.cgi da Dahua: cria um "objeto" de
+        busca, pede os resultados em páginas, e no final fecha o objeto
+        (senão o DVR vai acumulando buscas abertas)."""
+        fmt = "%Y-%m-%d %H:%M:%S"
+        resp = self._get("/cgi-bin/mediaFileFind.cgi", params={"action": "factory.create"}, timeout=TIMEOUT_LONGO)
+        obj = self._parse_kv(resp.text).get("result")
+        if not obj:
+            raise DahuaError("DVR não retornou um identificador de busca de gravações")
+        try:
+            self._get(
+                "/cgi-bin/mediaFileFind.cgi",
+                params={
+                    "action": "findFile",
+                    "object": obj,
+                    "condition.Channel": canal,
+                    "condition.StartTime": inicio.strftime(fmt),
+                    "condition.EndTime": fim.strftime(fmt),
+                    "condition.Types[0]": "dav",
+                },
+                timeout=TIMEOUT_LONGO,
+            )
+            arquivos = []
+            while True:
+                resp = self._get(
+                    "/cgi-bin/mediaFileFind.cgi",
+                    params={"action": "findNextFile", "object": obj, "count": 100},
+                    timeout=TIMEOUT_LONGO,
+                )
+                dados = self._parse_kv(resp.text)
+                found = int(dados.get("found", 0) or 0)
+                if found == 0:
+                    break
+                itens = {}
+                for chave, valor in dados.items():
+                    if not chave.startswith("items["):
+                        continue
+                    idx = chave.split("[", 1)[1].split("]", 1)[0]
+                    campo = chave.split("].", 1)[1] if "]." in chave else None
+                    if campo:
+                        itens.setdefault(idx, {})[campo] = valor
+                arquivos.extend(itens.values())
+                if found < 100:
+                    break
+            return arquivos
+        finally:
+            self._get("/cgi-bin/mediaFileFind.cgi", params={"action": "close", "object": obj}, timeout=TIMEOUT_LONGO)
+            self._get("/cgi-bin/mediaFileFind.cgi", params={"action": "destroy", "object": obj}, timeout=TIMEOUT_LONGO)

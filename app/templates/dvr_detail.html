@@ -51,6 +51,7 @@
       <span class="bolinha"></span>
       <span id="status-texto">Checando...</span>
     </div>
+    <a href="{{ url_for('gravacoes', dvr_id=dvr.id) }}" style="color:var(--accent); font-size:13px; text-decoration:none; margin-left:12px;">📼 Ver gravações</a>
     <button class="btn-reboot" onclick="reiniciarDvr()">Reiniciar DVR</button>
   </div>
 

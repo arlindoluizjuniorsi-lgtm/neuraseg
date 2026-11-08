@@ -12,7 +12,7 @@ apiAddress: 127.0.0.1:9997
 hls: yes
 hlsAddress: 127.0.0.1:8888
 hlsAllowOrigins: ['*']
-hlsVariant: mpegts
+hlsVariant: fmp4
 hlsSegmentCount: 7
 
 rtsp: no

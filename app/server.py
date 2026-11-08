@@ -316,6 +316,75 @@ def reboot(dvr_id):
     return jsonify({"ok": True})
 
 
+# -------------------------------------------------------------- gravações ---
+
+@app.route("/dvrs/<int:dvr_id>/gravacoes")
+@login_required
+def gravacoes(dvr_id):
+    conn = get_conn()
+    dvr = conn.execute("SELECT * FROM dvrs WHERE id = ?", (dvr_id,)).fetchone()
+    conn.close()
+    if not dvr:
+        return "DVR não encontrado", 404
+    return render_template("gravacoes.html", dvr=dvr)
+
+
+@app.route("/api/dvrs/<int:dvr_id>/gravacoes")
+@login_required
+def api_gravacoes(dvr_id):
+    canal = int(request.args.get("canal", 1))
+    try:
+        inicio = datetime.fromisoformat(request.args["inicio"])
+        fim = datetime.fromisoformat(request.args["fim"])
+    except (KeyError, ValueError):
+        return jsonify({"erro": "Informe inicio e fim no formato AAAA-MM-DDTHH:MM"}), 400
+    if fim <= inicio:
+        return jsonify({"erro": "O fim precisa ser depois do início"}), 400
+    conn = get_conn()
+    dvr = conn.execute("SELECT * FROM dvrs WHERE id = ?", (dvr_id,)).fetchone()
+    conn.close()
+    if not dvr:
+        return jsonify({"erro": "não encontrado"}), 404
+    cliente = dvr_para_cliente(dvr)
+    try:
+        arquivos = cliente.listar_gravacoes(canal, inicio, fim)
+    except DahuaError as exc:
+        return jsonify({"erro": str(exc)}), 502
+    return jsonify({"arquivos": arquivos})
+
+
+@app.route("/dvrs/<int:dvr_id>/gravacoes/assistir")
+@login_required
+def gravacoes_assistir(dvr_id):
+    canal = int(request.args.get("canal", 1))
+    # Diferente do live, a maioria dos DVRs Dahua/Intelbras só grava o
+    # stream principal -- o substream (extra) costuma nem existir pra
+    # reprodução, então aqui o padrão é o contrário do live view.
+    qualidade = request.args.get("qualidade", "principal")
+    subtipo = 0 if qualidade == "principal" else 1
+    try:
+        inicio = datetime.fromisoformat(request.args["inicio"])
+        fim = datetime.fromisoformat(request.args["fim"])
+    except (KeyError, ValueError):
+        return "Informe inicio e fim válidos", 400
+    conn = get_conn()
+    dvr = conn.execute("SELECT * FROM dvrs WHERE id = ?", (dvr_id,)).fetchone()
+    conn.close()
+    if not dvr:
+        return "DVR não encontrado", 404
+    cliente = dvr_para_cliente(dvr)
+    nome_path = f"dvr{dvr_id}ch{canal}play{int(inicio.timestamp())}{int(fim.timestamp())}sub{subtipo}"
+    try:
+        mediamtx.garantir_path(nome_path, cliente.url_rtsp_playback(canal, inicio, fim, subtipo=subtipo))
+    except mediamtx.MediaMtxError as exc:
+        return f"Não foi possível preparar a reprodução: {exc}", 502
+    return render_template(
+        "live.html", dvr=dvr, canal=canal, qualidade=qualidade, gravacao=True,
+        inicio=request.args["inicio"], fim=request.args["fim"],
+        path_hls=f"/live-hls/{nome_path}/index.m3u8",
+    )
+
+
 # -------------------------------------------------------------- live view ---
 
 @app.route("/dvrs/<int:dvr_id>/live/<int:canal>")
@@ -323,23 +392,29 @@ def reboot(dvr_id):
 def live_canal(dvr_id, canal):
     """Registra (ou reaproveita) o path no MediaMTX pra esse canal e devolve
     o HTML do player, que vai buscar o HLS via /live-hls/<nome>/... (mesma
-    origem, sem precisar expor o MediaMTX direto)."""
+    origem, sem precisar expor o MediaMTX direto).
+
+    ?qualidade=extra (padrão) usa o substream -- normalmente H264, toca em
+    qualquer navegador. ?qualidade=principal usa o stream cheio -- maior
+    resolução, mas em muitos DVRs Dahua/Intelbras vem em H265, que boa
+    parte dos navegadores (Chrome, Firefox) não decodifica via HLS."""
+    qualidade = request.args.get("qualidade", "extra")
+    subtipo = 0 if qualidade == "principal" else 1
     conn = get_conn()
     dvr = conn.execute("SELECT * FROM dvrs WHERE id = ?", (dvr_id,)).fetchone()
     conn.close()
     if not dvr:
         return "DVR não encontrado", 404
     cliente = dvr_para_cliente(dvr)
-    nome_path = f"dvr{dvr_id}ch{canal}"
+    nome_path = f"dvr{dvr_id}ch{canal}sub{subtipo}"
     try:
-        # subtipo=1 pede o substream (menor resolução/bitrate) em vez do
-        # principal -- na maioria dos DVRs Dahua/Intelbras o principal vem
-        # em H265, que o navegador não decodifica; o substream normalmente
-        # vem em H264, que funciona em qualquer navegador.
-        mediamtx.garantir_path(nome_path, cliente.url_rtsp(canal, subtipo=1))
+        mediamtx.garantir_path(nome_path, cliente.url_rtsp(canal, subtipo=subtipo))
     except mediamtx.MediaMtxError as exc:
         return f"Não foi possível preparar o live view: {exc}", 502
-    return render_template("live.html", dvr=dvr, canal=canal, path_hls=f"/live-hls/{nome_path}/index.m3u8")
+    return render_template(
+        "live.html", dvr=dvr, canal=canal, qualidade=qualidade,
+        path_hls=f"/live-hls/{nome_path}/index.m3u8",
+    )
 
 
 @app.route("/live-hls/<path:subpath>")
