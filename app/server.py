@@ -384,9 +384,10 @@ def dashboard():
         ).fetchall()
     total_usuarios = conn.execute("SELECT COUNT(*) AS n FROM usuarios WHERE ativo = 1").fetchone()["n"] if usuario["papel"] == "admin" else None
     conn.close()
+    total_canais = sum(d["canais"] for d in dvrs)
     return render_template(
         "visao_geral.html", dvrs=dvrs, eventos_24h=eventos_24h, ultimos_eventos=ultimos_eventos,
-        total_usuarios=total_usuarios, secao="home",
+        total_usuarios=total_usuarios, total_canais=total_canais, secao="home",
     )
 
 

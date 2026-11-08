@@ -15,20 +15,23 @@
 </script>
 <style>
   :root {
-    --bg: #0b0d12;
-    --bg-elevado: #11141b;
-    --card: #161a23;
-    --card-hover: #1b2029;
-    --border: #262c38;
-    --text: #e8eaf0;
-    --text-dim: #8991a3;
-    --text-dim2: #5d6577;
-    --accent: #4f8cff;
-    --accent-dim: #2d4a8a;
-    --ok: #35d08f;
-    --off: #ff5c6c;
+    --bg: #0a0a0c;
+    --bg-elevado: #0f1012;
+    --card: #17181c;
+    --card-hover: #1d1f24;
+    --border: #2a2c32;
+    --text: #f2f2f0;
+    --text-dim: #9a9ba3;
+    --text-dim2: #65666e;
+    --accent: #ff8c1a;
+    --accent-2: #ffa347;
+    --accent-dim: #3a2a16;
+    --ok: #2ecc71;
+    --off: #e74c3c;
     --warn: #f0b94f;
-    --radius: 10px;
+    --azul: #3b82f6;
+    --radius: 12px;
+    --gradiente-accent: linear-gradient(135deg, #ff7a00, #ffa347);
   }
   html[data-tema="claro"] {
     --bg: #f3f4f7;
@@ -39,11 +42,13 @@
     --text: #1a1d24;
     --text-dim: #5d6577;
     --text-dim2: #8991a3;
-    --accent: #3568d8;
-    --accent-dim: #dde7fc;
+    --accent: #e86e00;
+    --accent-2: #ff8c1a;
+    --accent-dim: #ffe8d1;
     --ok: #1a9b63;
     --off: #e0394a;
     --warn: #b9780d;
+    --azul: #2563eb;
   }
   html[data-tema="claro"] .badge-ok { background: rgba(26,155,99,.12); }
   html[data-tema="claro"] .badge-off { background: rgba(224,57,74,.12); }
@@ -63,11 +68,13 @@
     position: sticky; top: 0; height: 100vh; transition: width .15s ease;
   }
   .marca {
-    padding: 20px 20px 16px; font-size: 17px; font-weight: 700;
-    display: flex; align-items: center; gap: 8px; letter-spacing: -0.02em;
+    padding: 20px 20px 18px; font-size: 18px; font-weight: 800;
+    display: flex; align-items: center; gap: 10px; letter-spacing: -0.02em;
+    border-bottom: 1px solid var(--border); margin-bottom: 8px;
   }
   .marca .ponto { color: var(--accent); }
-  .marca-logo { width: 26px; height: 26px; object-fit: contain; flex-shrink: 0; }
+  .marca-logo { width: 32px; height: 32px; object-fit: contain; flex-shrink: 0; }
+  .marca-sub { display: block; font-size: 9px; font-weight: 600; color: var(--text-dim2); letter-spacing: .06em; margin-top: 1px; }
   .marca-texto, .sidebar-rodape-info, nav.menu a .rotulo { transition: opacity .1s ease; }
   nav.menu { flex: 1; padding: 8px 12px; display: flex; flex-direction: column; gap: 2px; }
   nav.menu a {
@@ -75,7 +82,7 @@
     text-decoration: none; color: var(--text-dim); font-size: 13.5px; font-weight: 500; white-space: nowrap; overflow: hidden;
   }
   nav.menu a:hover { background: var(--card); color: var(--text); }
-  nav.menu a.ativo { background: var(--accent-dim); color: var(--accent); font-weight: 600; }
+  nav.menu a.ativo { background: var(--gradiente-accent); color: #fff; font-weight: 700; box-shadow: 0 2px 10px rgba(255,122,0,.25); }
   nav.menu .icone { width: 18px; text-align: center; opacity: .9; flex-shrink: 0; }
   .sidebar-rodape { padding: 14px 20px; border-top: 1px solid var(--border); }
   .sidebar-rodape a { font-size: 12.5px; color: var(--text-dim2); text-decoration: none; }
@@ -114,11 +121,11 @@
 
   /* ---- componentes reutilizáveis ---- */
   .btn {
-    background: var(--accent); color: #fff; border: none; padding: 9px 16px; border-radius: 8px;
-    font-size: 13px; font-weight: 600; text-decoration: none; cursor: pointer; display: inline-flex;
-    align-items: center; gap: 6px;
+    background: var(--gradiente-accent); color: #fff; border: none; padding: 9px 18px; border-radius: 999px;
+    font-size: 13px; font-weight: 700; text-decoration: none; cursor: pointer; display: inline-flex;
+    align-items: center; gap: 6px; box-shadow: 0 2px 10px rgba(255,122,0,.25);
   }
-  .btn:hover { background: #3f78e0; }
+  .btn:hover { filter: brightness(1.08); }
   .btn-secundario {
     background: var(--card); border: 1px solid var(--border); color: var(--text);
     padding: 9px 16px; border-radius: 8px; font-size: 13px; font-weight: 500; text-decoration: none;
@@ -135,13 +142,13 @@
     display: inline-flex; align-items: center; gap: 5px; font-size: 11.5px; font-weight: 600;
     padding: 3px 9px; border-radius: 99px; text-transform: uppercase; letter-spacing: .03em;
   }
-  .badge-ok { background: rgba(53,208,143,.15); color: var(--ok); }
-  .badge-off { background: rgba(255,92,108,.15); color: var(--off); }
+  .badge-ok { background: rgba(46,204,113,.15); color: var(--ok); }
+  .badge-off { background: rgba(231,76,60,.15); color: var(--off); }
   .badge-warn { background: rgba(240,185,79,.15); color: var(--warn); }
-  .badge-neutro { background: rgba(137,145,163,.15); color: var(--text-dim); }
+  .badge-neutro { background: rgba(154,155,163,.15); color: var(--text-dim); }
 
   .bolinha { width: 8px; height: 8px; border-radius: 50%; background: var(--text-dim2); flex-shrink: 0; }
-  .bolinha.ok { background: var(--ok); box-shadow: 0 0 8px rgba(53,208,143,.5); }
+  .bolinha.ok { background: var(--ok); box-shadow: 0 0 8px rgba(46,204,113,.5); }
   .bolinha.off { background: var(--off); }
 
   table { width: 100%; border-collapse: collapse; font-size: 13px; }
@@ -173,7 +180,7 @@
   <aside class="sidebar" id="sidebar">
     <div class="marca">
       <img src="{{ url_for('static', filename='img/logo_icone.png') }}" alt="NeuraSeg" class="marca-logo">
-      <span class="marca-texto">NeuraSeg<span class="ponto">.</span></span>
+      <span class="marca-texto">NeuraSeg<span class="ponto">.</span><span class="marca-sub">GESTÃO INTELIGENTE DE DVRs</span></span>
     </div>
     <nav class="menu">
       <a href="{{ url_for('dashboard') }}" class="{{ 'ativo' if secao == 'home' }}" title="Visão geral">
