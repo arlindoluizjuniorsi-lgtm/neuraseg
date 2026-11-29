@@ -5,3 +5,10 @@ __pycache__/
 data/*.db
 mediamtx/mediamtx
 mediamtx/*.log
+mediamtx/auto.crt
+mediamtx/auto.key
+mediamtx/mediamtx.yml
+.cache/
+.bash_logout
+.bashrc
+.profile
