@@ -91,10 +91,36 @@ http://IP-DO-SERVIDOR:8100)
 COMANDOS ÚTEIS
 --------------
 
-  docker compose up -d        -> liga o sistema
-  docker compose down          -> desliga o sistema (os dados continuam salvos)
-  docker compose logs -f        -> ver o que está acontecendo em tempo real
-  docker compose pull && docker compose up -d   -> atualizar pra versão mais nova
+  docker compose up -d          -> liga o sistema
+  docker compose down            -> desliga o sistema (os dados continuam salvos)
+  docker compose restart          -> reinicia o sistema (bem mais rápido que desligar e ligar)
+  docker compose logs -f           -> ver o que está acontecendo em tempo real
+
+
+COMO ATUALIZAR PRA UMA VERSÃO NOVA
+-----------------------------------
+
+Quando receber um pacote novo (baixado de novo do NeuraBusiness), NUNCA
+extraia ele por cima da pasta que já está rodando -- alguns arquivos
+daqui são SEUS e não podem ser substituídos.
+
+  O QUE SUBSTITUIR (vem no pacote novo, pode trocar à vontade):
+    app/  Dockerfile  docker-compose.yml  mediamtx.yml  requirements.txt
+
+  O QUE NUNCA SUBSTITUIR (são seus, o pacote não deve sobrescrever):
+    .env   (suas senhas e chaves)
+    data/  (seu banco de dados de verdade -- DVRs, usuários, eventos)
+
+Passo a passo:
+  1. docker compose down
+  2. Extraia o pacote novo numa pasta SEPARADA (não em cima da atual)
+  3. Dessa pasta nova, copie pra cá só: app/, Dockerfile,
+     docker-compose.yml, mediamtx.yml e requirements.txt
+     (ignore o .env.example e a pasta data/ vazia que vêm no pacote --
+     você já tem os seus)
+  4. docker compose up -d --build
+     (o --build é obrigatório aqui -- sem ele o Docker pode continuar
+     usando a versão antiga)
 
 
 ONDE FICAM OS DADOS
