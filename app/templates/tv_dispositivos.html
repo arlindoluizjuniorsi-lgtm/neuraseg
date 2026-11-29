@@ -1,0 +1,78 @@
+{% extends "base.html" %}
+{% block titulo %}TVs pareadas{% endblock %}
+{% block subtitulo %}<div class="sub">Apps de TV (Android TV) autorizados a ver seus DVRs</div>{% endblock %}
+
+{% block content %}
+<div class="card" style="padding:0; margin-bottom:20px;">
+  <table>
+    <tr><th>Nome</th>{% if usuario_logado.papel == 'admin' %}<th>Pareada por</th>{% endif %}<th>Pareada em</th><th>Último uso</th><th></th></tr>
+    {% for d in dispositivos %}
+    <tr>
+      <td>{{ d.nome }}</td>
+      {% if usuario_logado.papel == 'admin' %}<td>{{ d.usuario_nome }}</td>{% endif %}
+      <td>{{ d.criado_em[:19].replace('T',' ') }}</td>
+      <td>{{ d.ultimo_uso[:19].replace('T',' ') if d.ultimo_uso else 'nunca' }}</td>
+      <td>
+        <form method="POST" action="{{ url_for('tv_dispositivo_revogar', dispositivo_id=d.id) }}" onsubmit="return confirm('Revogar essa TV? Ela perde acesso aos DVRs imediatamente.');">
+          <button type="submit" class="btn-secundario btn-perigo" style="padding:5px 12px; font-size:12px;">Revogar</button>
+        </form>
+      </td>
+    </tr>
+    {% endfor %}
+    {% if not dispositivos %}<tr><td colspan="5" style="color:var(--text-dim2);">Nenhuma TV pareada ainda.</td></tr>{% endif %}
+  </table>
+</div>
+
+<h3 style="font-size:13px; color:var(--text-dim); text-transform:uppercase; margin:28px 0 10px;">Parear uma TV</h3>
+<div class="card" style="max-width:420px;">
+  <p style="color:var(--text-dim); font-size:13px; margin-top:0;">
+    No app de TV, abra a tela de pareamento -- ele vai chamar <code>POST /tv/pareamento/iniciar</code> e mostrar um
+    QR Code / código de 6 caracteres. Sem um app de TV ainda, simule aqui pra testar o fluxo:
+  </p>
+  <button class="btn" type="button" onclick="simularPareamento()">Simular pareamento de uma TV</button>
+  <div id="simulacao" style="display:none; margin-top:16px;">
+    <p style="color:var(--text-dim); font-size:13px;">Código gerado (abra o link abaixo em outra aba/celular pra confirmar, como se estivesse escaneando o QR):</p>
+    <p style="font-size:24px; font-weight:700; letter-spacing:3px; text-align:center;" id="codigoSimulado">------</p>
+    <p style="font-size:12px; word-break:break-all;"><a id="linkSimulado" href="#" target="_blank"></a></p>
+    <p id="statusSimulado" style="color:var(--text-dim); font-size:13px;">Aguardando confirmação...</p>
+  </div>
+</div>
+
+<h3 style="font-size:13px; color:var(--text-dim); text-transform:uppercase; margin:28px 0 10px;">Endpoints do app de TV</h3>
+<div class="card" style="font-size:13px; font-family:ui-monospace,monospace; line-height:2;">
+  POST /tv/pareamento/iniciar <span style="color:var(--text-dim);">— inicia o pareamento, devolve codigo + device_id + url_confirmacao</span><br>
+  GET /tv/pareamento/status/&lt;device_id&gt; <span style="color:var(--text-dim);">— consultar até status virar "confirmado" (traz o token)</span><br>
+  GET /tv/api/dvrs <span style="color:var(--text-dim);">— lista DVRs/canais liberados pro dono da TV</span><br>
+  GET /tv/api/dvrs/&lt;id&gt;/live/&lt;canal&gt;/preparar <span style="color:var(--text-dim);">— devolve a URL do HLS pra tocar</span><br>
+  <br>
+  <span style="color:var(--text-dim);">Autenticação (depois de pareado): header <code>Authorization: Bearer SEU_TOKEN</code></span>
+</div>
+
+<script>
+let _poll = null;
+function simularPareamento() {
+  if (_poll) clearInterval(_poll);
+  document.getElementById('simulacao').style.display = 'block';
+  document.getElementById('statusSimulado').textContent = 'Gerando código...';
+  fetch('/tv/pareamento/iniciar', { method: 'POST' })
+    .then(r => r.json())
+    .then(d => {
+      document.getElementById('codigoSimulado').textContent = d.codigo;
+      document.getElementById('linkSimulado').textContent = d.url_confirmacao;
+      document.getElementById('linkSimulado').href = d.url_confirmacao;
+      document.getElementById('statusSimulado').textContent = 'Aguardando confirmação...';
+      _poll = setInterval(() => {
+        fetch('/tv/pareamento/status/' + d.device_id).then(r => r.json()).then(st => {
+          if (st.status === 'confirmado') {
+            clearInterval(_poll);
+            document.getElementById('statusSimulado').textContent = 'Pareado! Token (a TV guardaria isso): ' + st.token;
+          } else if (st.status === 'expirado') {
+            clearInterval(_poll);
+            document.getElementById('statusSimulado').textContent = 'Código expirou -- gere outro.';
+          }
+        });
+      }, 2500);
+    });
+}
+</script>
+{% endblock %}

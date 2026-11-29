@@ -86,6 +86,7 @@ input:focus,select:focus{outline:none;border-color:var(--orange)}
 .alerta{padding:10px 14px;border-radius:8px;font-size:13px;margin-bottom:16px}
 .alerta-erro{background:rgba(255,69,69,.1);border:1px solid rgba(255,69,69,.3);color:#ffb0b0}
 .alerta-aviso{background:rgba(255,155,37,.1);border:1px solid rgba(255,155,37,.3);color:#ffcf94}
+.alerta-ok{background:rgba(40,200,120,.1);border:1px solid rgba(40,200,120,.3);color:#8fe8bb}
 .vazio{color:var(--muted);padding:40px 0;text-align:center;font-size:13.5px}
 
 @media(max-width:1050px){.layout{grid-template-columns:200px 1fr}}
@@ -126,6 +127,7 @@ input:focus,select:focus{outline:none;border-color:var(--orange)}
     <a class="nav {{ 'active' if secao == 'home' }}" href="{{ url_for('dashboard') }}" title="Visão geral"><span class="nav-icon">▦</span><span>Dashboard</span></a>
     <a class="nav {{ 'active' if secao == 'dispositivos' }}" href="{{ url_for('dispositivos') }}" title="Dispositivos"><span class="nav-icon">▣</span><span>Dispositivos</span></a>
     <a class="nav {{ 'active' if secao == 'mosaico' }}" href="{{ url_for('mosaico') }}" title="Mosaico ao vivo"><span class="nav-icon">⊞</span><span>Mosaico</span></a>
+    <a class="nav {{ 'active' if secao == 'tv' }}" href="{{ url_for('tv_dispositivos') }}" title="TVs pareadas"><span class="nav-icon">▭</span><span>TVs pareadas</span></a>
     {% if usuario_logado and usuario_logado.papel != 'tecnico' %}
     <a class="nav {{ 'active' if secao == 'eventos' }}" href="{{ url_for('eventos') }}" title="Eventos"><span class="nav-icon">◷</span><span>Eventos</span></a>
     {% endif %}

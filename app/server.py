@@ -138,6 +138,28 @@ def init_db():
             PRIMARY KEY (usuario_id, dvr_id)
         )"""
     )
+    conn.execute(
+        """CREATE TABLE IF NOT EXISTS tv_dispositivos (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            usuario_id INTEGER NOT NULL,
+            nome TEXT NOT NULL DEFAULT 'TV sem nome',
+            token_hash TEXT NOT NULL UNIQUE,
+            criado_em TEXT NOT NULL,
+            ultimo_uso TEXT
+        )"""
+    )
+    conn.execute(
+        """CREATE TABLE IF NOT EXISTS tv_pareamentos (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            codigo TEXT NOT NULL UNIQUE,
+            device_id TEXT NOT NULL UNIQUE,
+            status TEXT NOT NULL DEFAULT 'pendente',
+            usuario_id INTEGER,
+            token TEXT,
+            criado_em TEXT NOT NULL,
+            expira_em TEXT NOT NULL
+        )"""
+    )
     conn.commit()
     # Bootstrap: se ainda não existe nenhum usuário, cria um admin a partir
     # das credenciais que já estavam no .env -- assim ninguém fica trancado
@@ -346,6 +368,58 @@ def requer_api_key(view):
         conn.close()
         if not chave:
             return jsonify({"erro": "API key inválida"}), 401
+        return view(*args, **kwargs)
+
+    return wrapped
+
+
+# ------------------------------------------------------------ TVs/pareamento ---
+# Permite que um app de TV (Android TV) se pareie com uma conta do NeuraSeg
+# via QR Code -- sem precisar digitar usuário/senha no controle remoto. A TV
+# chama /tv/pareamento/iniciar, mostra o QR com a URL de confirmação, e fica
+# consultando /tv/pareamento/status/<device_id> até alguém confirmar pelo
+# celular (já logado). Depois disso ela usa só o token (Bearer), igual as
+# chaves de /api/v1, mas esse token já carrega o usuário e os DVRs liberados
+# pra ele -- não precisa configurar DVR nenhum na TV.
+
+TV_PAREAMENTO_VALIDADE_MIN = 10
+
+
+def _gerar_codigo_pareamento() -> str:
+    alfabeto = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"  # sem O/0/I/1 pra não confundir
+    return "".join(secrets.choice(alfabeto) for _ in range(6))
+
+
+def usuario_tv_atual():
+    """Resolve o usuário dono do token Bearer de uma TV pareada (ou None).
+    Mesmo esquema de autenticação do requer_api_key, mas carregando o
+    usuário (e suas permissões/DVRs) em vez de uma chave genérica."""
+    cabecalho = request.headers.get("Authorization", "")
+    token = cabecalho[7:] if cabecalho.startswith("Bearer ") else request.args.get("tv_token", "")
+    if not token:
+        return None, None
+    conn = get_conn()
+    dispositivo = conn.execute(
+        "SELECT * FROM tv_dispositivos WHERE token_hash = ?", (_hash_token(token),)
+    ).fetchone()
+    usuario = None
+    if dispositivo:
+        usuario = conn.execute(
+            "SELECT * FROM usuarios WHERE id = ? AND ativo = 1", (dispositivo["usuario_id"],)
+        ).fetchone()
+        conn.execute("UPDATE tv_dispositivos SET ultimo_uso = ? WHERE id = ?", (datetime.now().isoformat(), dispositivo["id"]))
+        conn.commit()
+    conn.close()
+    return dispositivo, usuario
+
+
+def requer_tv_token(view):
+    @wraps(view)
+    def wrapped(*args, **kwargs):
+        dispositivo, usuario = usuario_tv_atual()
+        if not dispositivo or not usuario:
+            return jsonify({"erro": "token de TV inválido ou revogado"}), 401
+        request.tv_usuario = usuario
         return view(*args, **kwargs)
 
     return wrapped
@@ -921,7 +995,6 @@ def mosaico_preset_excluir(preset_id):
 
 
 @app.route("/live-hls/<path:subpath>")
-@login_required
 def live_hls_proxy(subpath):
     """Proxy pros arquivos HLS (playlist .m3u8 + segmentos .ts) que o
     MediaMTX gera localmente -- assim o navegador só fala com o NeuraSeg,
@@ -933,9 +1006,18 @@ def live_hls_proxy(subpath):
     o navegador manda, e devolver pro navegador o cookie que o MediaMTX
     define -- e deixar o PRÓPRIO navegador seguir os redirects (não
     resolver por baixo dos panos aqui), senão o cookie novo se perde no
-    meio do caminho."""
+    meio do caminho.
+
+    Sem @login_required porque o app de TV não tem sessão/cookie de login
+    -- ele manda o token da TV (Bearer ou ?tv_token=) nessa mesma rota, já
+    que é ela que o player (ExoPlayer) usa direto pra buscar os segmentos."""
+    usuario = usuario_atual()
+    if not usuario:
+        _, usuario = usuario_tv_atual()
+    if not usuario:
+        return redirect(url_for("login", proximo=request.path))
     casa = re.match(r"dvr(\d+)ch", subpath)
-    if casa and not dvr_acessivel(usuario_atual(), int(casa.group(1))):
+    if casa and not dvr_acessivel(usuario, int(casa.group(1))):
         return "Acesso negado", 403
     url = f"{mediamtx.HLS_BASE_URL}/{subpath}"
     if request.query_string:
@@ -1145,6 +1227,172 @@ def api_v1_eventos():
     ).fetchall()
     conn.close()
     return jsonify([dict(r) for r in linhas])
+
+
+# ------------------------------------------------------------ TVs/pareamento ---
+
+@app.route("/tv/pareamento/iniciar", methods=["POST"])
+def tv_pareamento_iniciar():
+    """Chamado pelo APP DE TV (sem login nenhum) quando ele abre a tela de
+    pareamento. Devolve um código de 6 letras/números pra exibir na tela
+    (digitável, caso o usuário prefira) e um device_id -- a TV guarda esse
+    device_id e fica consultando /tv/pareamento/status/<device_id> até
+    alguém confirmar pelo celular. A TV monta o próprio QR Code localmente
+    a partir de url_confirmacao (string simples, sem precisar de nenhuma
+    lib de imagem aqui no servidor)."""
+    conn = get_conn()
+    for _ in range(10):
+        codigo = _gerar_codigo_pareamento()
+        if not conn.execute("SELECT 1 FROM tv_pareamentos WHERE codigo = ?", (codigo,)).fetchone():
+            break
+    else:
+        conn.close()
+        return jsonify({"erro": "não foi possível gerar um código, tente de novo"}), 500
+    device_id = secrets.token_urlsafe(24)
+    agora = datetime.now()
+    expira_em = agora.timestamp() + TV_PAREAMENTO_VALIDADE_MIN * 60
+    conn.execute(
+        "INSERT INTO tv_pareamentos (codigo, device_id, status, criado_em, expira_em) VALUES (?, ?, 'pendente', ?, ?)",
+        (codigo, device_id, agora.isoformat(), datetime.fromtimestamp(expira_em).isoformat()),
+    )
+    conn.commit()
+    conn.close()
+    return jsonify({
+        "device_id": device_id,
+        "codigo": codigo,
+        "url_confirmacao": url_for("tv_confirmar", codigo=codigo, _external=True),
+        "validade_segundos": TV_PAREAMENTO_VALIDADE_MIN * 60,
+    })
+
+
+@app.route("/tv/pareamento/status/<device_id>")
+def tv_pareamento_status(device_id):
+    """A TV consulta isso em loop (a cada 2-3s, por exemplo) esperando
+    status virar 'confirmado'. O token só é devolvido UMA vez -- assim
+    que a TV o recebe aqui, apagamos o registro de pareamento (o token
+    definitivo já está salvo em tv_dispositivos; esse aqui era só a
+    'ponte' temporária do processo de pareamento)."""
+    conn = get_conn()
+    p = conn.execute("SELECT * FROM tv_pareamentos WHERE device_id = ?", (device_id,)).fetchone()
+    if not p:
+        conn.close()
+        return jsonify({"status": "expirado"})
+    if p["status"] == "pendente" and datetime.now().isoformat() > p["expira_em"]:
+        conn.execute("DELETE FROM tv_pareamentos WHERE id = ?", (p["id"],))
+        conn.commit()
+        conn.close()
+        return jsonify({"status": "expirado"})
+    if p["status"] != "confirmado":
+        conn.close()
+        return jsonify({"status": p["status"]})
+    usuario = conn.execute("SELECT nome FROM usuarios WHERE id = ?", (p["usuario_id"],)).fetchone()
+    token = p["token"]
+    conn.execute("DELETE FROM tv_pareamentos WHERE id = ?", (p["id"],))
+    conn.commit()
+    conn.close()
+    return jsonify({"status": "confirmado", "token": token, "usuario_nome": usuario["nome"] if usuario else ""})
+
+
+@app.route("/tv/confirmar/<codigo>", methods=["GET", "POST"])
+@login_required
+def tv_confirmar(codigo):
+    """Página aberta no CELULAR (já logado) ao escanear o QR Code exibido
+    na TV. Confirma que o usuário logado autoriza aquela TV a acessar os
+    DVRs liberados pra ele."""
+    usuario = usuario_atual()
+    conn = get_conn()
+    p = conn.execute("SELECT * FROM tv_pareamentos WHERE codigo = ?", (codigo.upper(),)).fetchone()
+    if not p or p["status"] != "pendente" or datetime.now().isoformat() > p["expira_em"]:
+        conn.close()
+        return render_template("tv_confirmar.html", erro="Código inválido ou expirado. Gere um novo na TV.", codigo=codigo)
+
+    if request.method == "POST":
+        nome_tv = (request.form.get("nome") or "").strip() or "TV sem nome"
+        token = secrets.token_urlsafe(32)
+        conn.execute(
+            "INSERT INTO tv_dispositivos (usuario_id, nome, token_hash, criado_em) VALUES (?, ?, ?, ?)",
+            (usuario["id"], nome_tv, _hash_token(token), datetime.now().isoformat()),
+        )
+        conn.execute(
+            "UPDATE tv_pareamentos SET status = 'confirmado', usuario_id = ?, token = ? WHERE id = ?",
+            (usuario["id"], token, p["id"]),
+        )
+        conn.commit()
+        conn.close()
+        return render_template("tv_confirmar.html", sucesso=True, nome_tv=nome_tv)
+
+    conn.close()
+    return render_template("tv_confirmar.html", codigo=codigo.upper())
+
+
+@app.route("/tv/dispositivos")
+@login_required
+def tv_dispositivos():
+    """Lista as TVs pareadas -- admin vê todas (com o nome de quem pareou
+    cada uma), os demais usuários só veem (e revogam) as próprias."""
+    usuario = usuario_atual()
+    conn = get_conn()
+    if usuario["papel"] == "admin":
+        dispositivos = conn.execute(
+            """SELECT td.*, u.nome AS usuario_nome FROM tv_dispositivos td
+               JOIN usuarios u ON u.id = td.usuario_id ORDER BY td.criado_em DESC"""
+        ).fetchall()
+    else:
+        dispositivos = conn.execute(
+            "SELECT * FROM tv_dispositivos WHERE usuario_id = ? ORDER BY criado_em DESC", (usuario["id"],)
+        ).fetchall()
+    conn.close()
+    return render_template("tv_dispositivos.html", dispositivos=dispositivos, secao="tv")
+
+
+@app.route("/tv/dispositivos/<int:dispositivo_id>/revogar", methods=["POST"])
+@login_required
+def tv_dispositivo_revogar(dispositivo_id):
+    usuario = usuario_atual()
+    conn = get_conn()
+    if usuario["papel"] == "admin":
+        conn.execute("DELETE FROM tv_dispositivos WHERE id = ?", (dispositivo_id,))
+    else:
+        conn.execute("DELETE FROM tv_dispositivos WHERE id = ? AND usuario_id = ?", (dispositivo_id, usuario["id"]))
+    conn.commit()
+    conn.close()
+    return redirect(url_for("tv_dispositivos"))
+
+
+@app.route("/tv/api/dvrs")
+@requer_tv_token
+def tv_api_dvrs():
+    """Lista os DVRs/canais liberados pro dono dessa TV -- exatamente o
+    mesmo conjunto que ele vê no Mosaico, só que formatado pro app."""
+    dvrs = dvrs_do_usuario(request.tv_usuario)
+    return jsonify([
+        {
+            "id": dvr["id"],
+            "nome": dvr["nome"],
+            "cliente": dvr["cliente"],
+            "canais": [{"canal": i, "titulo": f"Canal {i}"} for i in range(1, dvr["canais"] + 1)],
+        }
+        for dvr in dvrs
+    ])
+
+
+@app.route("/tv/api/dvrs/<int:dvr_id>/live/<int:canal>/preparar")
+@requer_tv_token
+def tv_api_preparar_live(dvr_id, canal):
+    usuario = request.tv_usuario
+    if not dvr_acessivel(usuario, dvr_id) or not papel_pode(usuario["papel"], "live"):
+        return jsonify({"erro": "acesso negado"}), 403
+    qualidade = request.args.get("qualidade", "extra")
+    conn = get_conn()
+    dvr = conn.execute("SELECT * FROM dvrs WHERE id = ?", (dvr_id,)).fetchone()
+    conn.close()
+    if not dvr:
+        return jsonify({"erro": "não encontrado"}), 404
+    try:
+        path_hls = _preparar_live(dvr, canal, qualidade)
+    except (mediamtx.MediaMtxError, DahuaError) as exc:
+        return jsonify({"erro": str(exc)}), 502
+    return jsonify({"path_hls": path_hls, "url_hls": url_for("live_hls_proxy", subpath=path_hls.split("/live-hls/")[1], _external=True)})
 
 
 # -------------------------------------------------------------- usuários ---

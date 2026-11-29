@@ -1,0 +1,23 @@
+{% extends "base.html" %}
+{% block titulo %}Parear TV{% endblock %}
+{% block subtitulo %}<div class="sub">Autorizar um app de TV a acessar seus DVRs</div>{% endblock %}
+
+{% block content %}
+<div class="card" style="max-width:420px; margin:0 auto;">
+  {% if erro %}
+    <div class="alerta alerta-erro">{{ erro }}</div>
+    <a class="btn btn-secundario" href="{{ url_for('tv_dispositivos') }}">Voltar</a>
+  {% elif sucesso %}
+    <div class="alerta alerta-ok">TV "<strong>{{ nome_tv }}</strong>" pareada com sucesso! Ela já deve carregar os DVRs sozinha em instantes.</div>
+    <a class="btn" href="{{ url_for('tv_dispositivos') }}">Ver minhas TVs</a>
+  {% else %}
+    <p style="color:var(--text-dim); font-size:14px; margin-top:0;">Código exibido na TV:</p>
+    <p style="font-size:28px; font-weight:700; letter-spacing:4px; text-align:center; margin:4px 0 20px;">{{ codigo }}</p>
+    <form method="POST">
+      <label>Nome pra identificar essa TV (ex: "Recepção", "Sala admin")</label>
+      <input type="text" name="nome" placeholder="Recepção" autofocus>
+      <button class="btn" type="submit" style="margin-top:14px; width:100%;">Confirmar e liberar meus DVRs nessa TV</button>
+    </form>
+  {% endif %}
+</div>
+{% endblock %}
