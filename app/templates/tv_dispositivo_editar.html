@@ -1,0 +1,25 @@
+{% extends "base.html" %}
+{% block titulo %}Editar TV — {{ dispositivo.nome }}{% endblock %}
+{% block subtitulo %}<div class="sub">Trocar quais DVRs essa TV mostra</div>{% endblock %}
+
+{% block content %}
+<div class="card" style="max-width:420px;">
+  {% if erro %}<div class="alerta alerta-erro">{{ erro }}</div>{% endif %}
+  <form method="POST">
+    <label>DVRs que essa TV vai mostrar</label>
+    {% for dvr in dvrs %}
+    <div style="display:flex; align-items:center; gap:8px; padding:6px 0;">
+      <input type="checkbox" name="dvr_id" value="{{ dvr.id }}" id="dvr{{ dvr.id }}"
+             {{ 'checked' if dvr.id in selecionados }} style="width:auto;">
+      <label for="dvr{{ dvr.id }}" style="margin:0; font-weight:400; color:var(--text);">{{ dvr.nome }} ({{ dvr.cliente }})</label>
+    </div>
+    {% endfor %}
+    {% if not dvrs %}<div class="vazio">Nenhum DVR disponível pra conta dona dessa TV.</div>{% endif %}
+
+    <div style="display:flex; gap:10px; margin-top:16px;">
+      <button class="btn" type="submit">Salvar</button>
+      <a class="btn btn-secundario" href="{{ url_for('tv_dispositivos') }}">Cancelar</a>
+    </div>
+  </form>
+</div>
+{% endblock %}

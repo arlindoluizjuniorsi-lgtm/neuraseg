@@ -160,6 +160,13 @@ def init_db():
             expira_em TEXT NOT NULL
         )"""
     )
+    conn.execute(
+        """CREATE TABLE IF NOT EXISTS tv_dispositivo_dvrs (
+            dispositivo_id INTEGER NOT NULL,
+            dvr_id INTEGER NOT NULL,
+            PRIMARY KEY (dispositivo_id, dvr_id)
+        )"""
+    )
     conn.commit()
     # Bootstrap: se ainda não existe nenhum usuário, cria um admin a partir
     # das credenciais que já estavam no .env -- assim ninguém fica trancado
@@ -258,6 +265,30 @@ def dvrs_do_usuario(usuario):
         ).fetchall()
     conn.close()
     return dvrs
+
+
+def dvrs_do_dispositivo(dispositivo):
+    """DVRs liberados numa TV específica -- subconjunto escolhido na hora
+    do pareamento (ou editado depois), sempre dentro do que o usuário
+    dono da TV já podia ver. É esse filtro (não o da conta) que decide o
+    que aparece no app de TV."""
+    conn = get_conn()
+    dvrs = conn.execute(
+        """SELECT d.* FROM dvrs d JOIN tv_dispositivo_dvrs td ON td.dvr_id = d.id
+           WHERE td.dispositivo_id = ? ORDER BY d.cliente, d.nome""",
+        (dispositivo["id"],),
+    ).fetchall()
+    conn.close()
+    return dvrs
+
+
+def dvr_acessivel_tv(dispositivo_id: int, dvr_id: int) -> bool:
+    conn = get_conn()
+    r = conn.execute(
+        "SELECT 1 FROM tv_dispositivo_dvrs WHERE dispositivo_id = ? AND dvr_id = ?", (dispositivo_id, dvr_id)
+    ).fetchone()
+    conn.close()
+    return r is not None
 
 
 def requer_admin(view):
@@ -420,6 +451,7 @@ def requer_tv_token(view):
         if not dispositivo or not usuario:
             return jsonify({"erro": "token de TV inválido ou revogado"}), 401
         request.tv_usuario = usuario
+        request.tv_dispositivo = dispositivo
         return view(*args, **kwargs)
 
     return wrapped
@@ -1012,13 +1044,22 @@ def live_hls_proxy(subpath):
     -- ele manda o token da TV (Bearer ou ?tv_token=) nessa mesma rota, já
     que é ela que o player (ExoPlayer) usa direto pra buscar os segmentos."""
     usuario = usuario_atual()
+    dispositivo_tv = None
     if not usuario:
-        _, usuario = usuario_tv_atual()
+        dispositivo_tv, usuario = usuario_tv_atual()
     if not usuario:
         return redirect(url_for("login", proximo=request.path))
     casa = re.match(r"dvr(\d+)ch", subpath)
-    if casa and not dvr_acessivel(usuario, int(casa.group(1))):
-        return "Acesso negado", 403
+    if casa:
+        dvr_id = int(casa.group(1))
+        # Pedido de uma TV pareada: vale o que FOI LIBERADO NELA, não tudo
+        # que a conta que pareou enxerga -- senão o filtro por dispositivo
+        # (tv_dispositivo_dvrs) viraria só decoração na listagem.
+        if dispositivo_tv:
+            if not dvr_acessivel_tv(dispositivo_tv["id"], dvr_id):
+                return "Acesso negado", 403
+        elif not dvr_acessivel(usuario, dvr_id):
+            return "Acesso negado", 403
     url = f"{mediamtx.HLS_BASE_URL}/{subpath}"
     if request.query_string:
         url += "?" + request.query_string.decode()
@@ -1297,9 +1338,11 @@ def tv_pareamento_status(device_id):
 @login_required
 def tv_confirmar(codigo):
     """Página aberta no CELULAR (já logado) ao escanear o QR Code exibido
-    na TV. Confirma que o usuário logado autoriza aquela TV a acessar os
-    DVRs liberados pra ele."""
+    na TV. Confirma que o usuário logado autoriza aquela TV, e escolhe
+    aqui mesmo quais DVRs ela vai mostrar (pode ser só um) -- por padrão
+    vêm todos marcados, pra quem só quer aceitar e seguir."""
     usuario = usuario_atual()
+    dvrs_disponiveis = dvrs_do_usuario(usuario)
     conn = get_conn()
     p = conn.execute("SELECT * FROM tv_pareamentos WHERE codigo = ?", (codigo.upper(),)).fetchone()
     if not p or p["status"] != "pendente" or datetime.now().isoformat() > p["expira_em"]:
@@ -1308,10 +1351,24 @@ def tv_confirmar(codigo):
 
     if request.method == "POST":
         nome_tv = (request.form.get("nome") or "").strip() or "TV sem nome"
+        permitidos = {d["id"] for d in dvrs_disponiveis}
+        selecionados = {int(x) for x in request.form.getlist("dvr_id") if x.isdigit()} & permitidos
+        if not selecionados:
+            conn.close()
+            return render_template(
+                "tv_confirmar.html", codigo=codigo.upper(), nome_tv=nome_tv,
+                dvrs=dvrs_disponiveis, selecionados=set(),
+                erro_selecao="Selecione ao menos um DVR pra essa TV mostrar.",
+            )
         token = secrets.token_urlsafe(32)
         conn.execute(
             "INSERT INTO tv_dispositivos (usuario_id, nome, token_hash, criado_em) VALUES (?, ?, ?, ?)",
             (usuario["id"], nome_tv, _hash_token(token), datetime.now().isoformat()),
+        )
+        dispositivo_id = conn.execute("SELECT last_insert_rowid() AS id").fetchone()["id"]
+        conn.executemany(
+            "INSERT INTO tv_dispositivo_dvrs (dispositivo_id, dvr_id) VALUES (?, ?)",
+            [(dispositivo_id, dvr_id) for dvr_id in selecionados],
         )
         conn.execute(
             "UPDATE tv_pareamentos SET status = 'confirmado', usuario_id = ?, token = ? WHERE id = ?",
@@ -1322,7 +1379,7 @@ def tv_confirmar(codigo):
         return render_template("tv_confirmar.html", sucesso=True, nome_tv=nome_tv)
 
     conn.close()
-    return render_template("tv_confirmar.html", codigo=codigo.upper())
+    return render_template("tv_confirmar.html", codigo=codigo.upper(), dvrs=dvrs_disponiveis, selecionados={d["id"] for d in dvrs_disponiveis})
 
 
 @app.route("/tv/dispositivos")
@@ -1341,8 +1398,52 @@ def tv_dispositivos():
         dispositivos = conn.execute(
             "SELECT * FROM tv_dispositivos WHERE usuario_id = ? ORDER BY criado_em DESC", (usuario["id"],)
         ).fetchall()
+    dispositivos = [dict(d, dvrs_nomes=[
+        r["nome"] for r in conn.execute(
+            """SELECT d.nome FROM dvrs d JOIN tv_dispositivo_dvrs td ON td.dvr_id = d.id
+               WHERE td.dispositivo_id = ? ORDER BY d.nome""",
+            (d["id"],),
+        )
+    ]) for d in dispositivos]
     conn.close()
     return render_template("tv_dispositivos.html", dispositivos=dispositivos, secao="tv")
+
+
+@app.route("/tv/dispositivos/<int:dispositivo_id>/editar", methods=["GET", "POST"])
+@login_required
+def tv_dispositivo_editar(dispositivo_id):
+    """Troca quais DVRs uma TV já pareada mostra, sem precisar parear de
+    novo -- útil quando o cliente ganha/perde uma câmera, por exemplo."""
+    usuario = usuario_atual()
+    conn = get_conn()
+    disp = conn.execute("SELECT * FROM tv_dispositivos WHERE id = ?", (dispositivo_id,)).fetchone()
+    if not disp or (usuario["papel"] != "admin" and disp["usuario_id"] != usuario["id"]):
+        conn.close()
+        return "Acesso negado", 403
+    dono = conn.execute("SELECT * FROM usuarios WHERE id = ?", (disp["usuario_id"],)).fetchone()
+    dvrs_disponiveis = dvrs_do_usuario(dono)  # a TV nunca pode ver mais do que a conta que a pareou
+
+    if request.method == "POST":
+        permitidos = {d["id"] for d in dvrs_disponiveis}
+        selecionados = {int(x) for x in request.form.getlist("dvr_id") if x.isdigit()} & permitidos
+        if not selecionados:
+            conn.close()
+            return render_template(
+                "tv_dispositivo_editar.html", dispositivo=disp, dvrs=dvrs_disponiveis,
+                selecionados=set(), erro="Selecione ao menos um DVR.",
+            )
+        conn.execute("DELETE FROM tv_dispositivo_dvrs WHERE dispositivo_id = ?", (dispositivo_id,))
+        conn.executemany(
+            "INSERT INTO tv_dispositivo_dvrs (dispositivo_id, dvr_id) VALUES (?, ?)",
+            [(dispositivo_id, dvr_id) for dvr_id in selecionados],
+        )
+        conn.commit()
+        conn.close()
+        return redirect(url_for("tv_dispositivos"))
+
+    selecionados = {r["dvr_id"] for r in conn.execute("SELECT dvr_id FROM tv_dispositivo_dvrs WHERE dispositivo_id = ?", (dispositivo_id,))}
+    conn.close()
+    return render_template("tv_dispositivo_editar.html", dispositivo=disp, dvrs=dvrs_disponiveis, selecionados=selecionados)
 
 
 @app.route("/tv/dispositivos/<int:dispositivo_id>/revogar", methods=["POST"])
@@ -1354,6 +1455,7 @@ def tv_dispositivo_revogar(dispositivo_id):
         conn.execute("DELETE FROM tv_dispositivos WHERE id = ?", (dispositivo_id,))
     else:
         conn.execute("DELETE FROM tv_dispositivos WHERE id = ? AND usuario_id = ?", (dispositivo_id, usuario["id"]))
+    conn.execute("DELETE FROM tv_dispositivo_dvrs WHERE dispositivo_id = ?", (dispositivo_id,))
     conn.commit()
     conn.close()
     return redirect(url_for("tv_dispositivos"))
@@ -1362,9 +1464,10 @@ def tv_dispositivo_revogar(dispositivo_id):
 @app.route("/tv/api/dvrs")
 @requer_tv_token
 def tv_api_dvrs():
-    """Lista os DVRs/canais liberados pro dono dessa TV -- exatamente o
-    mesmo conjunto que ele vê no Mosaico, só que formatado pro app."""
-    dvrs = dvrs_do_usuario(request.tv_usuario)
+    """Lista os DVRs/canais liberados NESSA TV -- subconjunto escolhido no
+    pareamento (ou editado depois em /tv/dispositivos), não todos os DVRs
+    da conta que pareou."""
+    dvrs = dvrs_do_dispositivo(request.tv_dispositivo)
     return jsonify([
         {
             "id": dvr["id"],
@@ -1380,7 +1483,7 @@ def tv_api_dvrs():
 @requer_tv_token
 def tv_api_preparar_live(dvr_id, canal):
     usuario = request.tv_usuario
-    if not dvr_acessivel(usuario, dvr_id) or not papel_pode(usuario["papel"], "live"):
+    if not dvr_acessivel_tv(request.tv_dispositivo["id"], dvr_id) or not papel_pode(usuario["papel"], "live"):
         return jsonify({"erro": "acesso negado"}), 403
     qualidade = request.args.get("qualidade", "extra")
     conn = get_conn()

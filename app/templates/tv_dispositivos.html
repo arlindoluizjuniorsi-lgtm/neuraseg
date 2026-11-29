@@ -5,21 +5,23 @@
 {% block content %}
 <div class="card" style="padding:0; margin-bottom:20px;">
   <table>
-    <tr><th>Nome</th>{% if usuario_logado.papel == 'admin' %}<th>Pareada por</th>{% endif %}<th>Pareada em</th><th>Último uso</th><th></th></tr>
+    <tr><th>Nome</th><th>DVRs liberados</th>{% if usuario_logado.papel == 'admin' %}<th>Pareada por</th>{% endif %}<th>Pareada em</th><th>Último uso</th><th></th></tr>
     {% for d in dispositivos %}
     <tr>
       <td>{{ d.nome }}</td>
+      <td>{{ d.dvrs_nomes|join(', ') if d.dvrs_nomes else '-' }}</td>
       {% if usuario_logado.papel == 'admin' %}<td>{{ d.usuario_nome }}</td>{% endif %}
       <td>{{ d.criado_em[:19].replace('T',' ') }}</td>
       <td>{{ d.ultimo_uso[:19].replace('T',' ') if d.ultimo_uso else 'nunca' }}</td>
-      <td>
-        <form method="POST" action="{{ url_for('tv_dispositivo_revogar', dispositivo_id=d.id) }}" onsubmit="return confirm('Revogar essa TV? Ela perde acesso aos DVRs imediatamente.');">
+      <td style="white-space:nowrap;">
+        <a href="{{ url_for('tv_dispositivo_editar', dispositivo_id=d.id) }}" class="btn-secundario" style="padding:5px 12px; font-size:12px;">Editar DVRs</a>
+        <form method="POST" action="{{ url_for('tv_dispositivo_revogar', dispositivo_id=d.id) }}" style="display:inline;" onsubmit="return confirm('Revogar essa TV? Ela perde acesso aos DVRs imediatamente.');">
           <button type="submit" class="btn-secundario btn-perigo" style="padding:5px 12px; font-size:12px;">Revogar</button>
         </form>
       </td>
     </tr>
     {% endfor %}
-    {% if not dispositivos %}<tr><td colspan="5" style="color:var(--text-dim2);">Nenhuma TV pareada ainda.</td></tr>{% endif %}
+    {% if not dispositivos %}<tr><td colspan="6" style="color:var(--text-dim2);">Nenhuma TV pareada ainda.</td></tr>{% endif %}
   </table>
 </div>
 

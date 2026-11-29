@@ -13,10 +13,22 @@
   {% else %}
     <p style="color:var(--text-dim); font-size:14px; margin-top:0;">Código exibido na TV:</p>
     <p style="font-size:28px; font-weight:700; letter-spacing:4px; text-align:center; margin:4px 0 20px;">{{ codigo }}</p>
+    {% if erro_selecao %}<div class="alerta alerta-erro">{{ erro_selecao }}</div>{% endif %}
     <form method="POST">
       <label>Nome pra identificar essa TV (ex: "Recepção", "Sala admin")</label>
-      <input type="text" name="nome" placeholder="Recepção" autofocus>
-      <button class="btn" type="submit" style="margin-top:14px; width:100%;">Confirmar e liberar meus DVRs nessa TV</button>
+      <input type="text" name="nome" placeholder="Recepção" value="{{ nome_tv or '' }}" autofocus>
+
+      <label style="margin-top:14px;">DVRs que essa TV vai mostrar</label>
+      {% for dvr in dvrs %}
+      <div style="display:flex; align-items:center; gap:8px; padding:6px 0;">
+        <input type="checkbox" name="dvr_id" value="{{ dvr.id }}" id="dvr{{ dvr.id }}"
+               {{ 'checked' if dvr.id in selecionados }} style="width:auto;">
+        <label for="dvr{{ dvr.id }}" style="margin:0; font-weight:400; color:var(--text);">{{ dvr.nome }} ({{ dvr.cliente }})</label>
+      </div>
+      {% endfor %}
+      {% if not dvrs %}<div class="vazio">Sua conta não tem nenhum DVR liberado ainda -- peça pro admin liberar antes de parear uma TV.</div>{% endif %}
+
+      <button class="btn" type="submit" style="margin-top:14px; width:100%;" {{ 'disabled' if not dvrs }}>Confirmar e liberar nessa TV</button>
     </form>
   {% endif %}
 </div>
