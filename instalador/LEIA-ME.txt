@@ -118,9 +118,21 @@ Passo a passo:
      docker-compose.yml, mediamtx.yml e requirements.txt
      (ignore o .env.example e a pasta data/ vazia que vêm no pacote --
      você já tem os seus)
-  4. docker compose up -d --build
-     (o --build é obrigatório aqui -- sem ele o Docker pode continuar
-     usando a versão antiga)
+  4. docker compose build --no-cache
+  5. docker compose up -d
+
+  ATENÇÃO -- isso é terminal (PowerShell/prompt), não tem como fazer
+  pelos botões do Docker Desktop. Clicar em "Stop" e depois "Start" (ou
+  "Restart") na interface do Docker Desktop NÃO atualiza nada -- isso só
+  liga/desliga o sistema com o código antigo que já estava pronto desde
+  a última vez que alguém rodou o "build". Pra uma atualização valer,
+  precisa passar pelos comandos acima.
+
+  Pra conferir que pegou a versão nova antes de usar:
+    docker exec neuraseg python -c "print(1)"
+  (só confirma que o container novo está de pé -- se quiser conferir um
+  arquivo específico que foi corrigido, quem te mandou o pacote pode te
+  passar um comando certo pra aquele caso)
 
 
 ONDE FICAM OS DADOS
