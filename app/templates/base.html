@@ -61,7 +61,7 @@ html[data-tema="claro"] .topbar{background:rgba(255,255,255,.94)}
 .sidebar.recolhida{width:68px}
 .sidebar.recolhida .nav-title,.sidebar.recolhida .nav span:not(.nav-icon),
 .sidebar.recolhida .side-bottom-info,.sidebar.recolhida .side-toggle span.rotulo,
-.sidebar.recolhida .side-sair span.rotulo{display:none}
+.sidebar.recolhida .side-sair span.rotulo,.sidebar.recolhida .side-versao{display:none}
 .sidebar.recolhida .nav{justify-content:center;padding:13px}
 .sidebar.recolhida .side-toggle,.sidebar.recolhida .side-sair{justify-content:center}
 .side-sair{display:flex;align-items:center;gap:8px;color:var(--muted);padding:8px 4px;font-size:12.5px}
@@ -146,7 +146,7 @@ input:focus,select:focus{outline:none;border-color:var(--orange)}
         <span id="iconeRecolherE">{{ icon('chevron-left', 15) }}</span><span id="iconeRecolherD" style="display:none;">{{ icon('chevron-right', 15) }}</span><span class="rotulo">Recolher</span>
       </button>
       <a class="side-sair" href="{{ url_for('logout') }}">{{ icon('logout', 15) }} <span class="rotulo">Sair</span></a>
-      <div style="margin-top:10px;">NeuraSeg · versão 1.0.0</div>
+      <div class="side-versao" style="margin-top:10px;">NeuraSeg · versão 1.0.0</div>
     </div>
   </aside>
   <main class="main">
