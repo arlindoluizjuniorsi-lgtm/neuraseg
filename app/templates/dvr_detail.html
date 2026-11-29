@@ -31,7 +31,7 @@
          onerror="this.style.opacity=0.15;">
     <div class="legenda">
       <span>Canal {{ i }}</span>
-      <a href="{{ url_for('live_canal', dvr_id=dvr.id, canal=i) }}">Ao vivo →</a>
+      <a href="{{ url_for('live_canal', dvr_id=dvr.id, canal=i) }}" style="display:inline-flex;align-items:center;gap:4px;">Ao vivo {{ icon('chevron-right', 13) }}</a>
     </div>
   </div>
   {% endfor %}

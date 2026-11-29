@@ -54,9 +54,10 @@ html[data-tema="claro"] .form-group input{background:#fff;color:var(--text);bord
 </style>
 </head>
 <body>
+{% from "_icons.html" import icon %}
 <main class="login-page">
   <button class="theme-toggle" onclick="alternarTema()" title="Alternar tema">
-    <span id="iconeTemaLua">☾</span><span id="iconeTemaSol" style="display:none;">☀</span>
+    <span id="iconeTemaLua">{{ icon('moon', 17) }}</span><span id="iconeTemaSol" style="display:none;">{{ icon('sun', 17) }}</span>
   </button>
   <section class="login-brand">
     <div class="login-brand-inner">
@@ -64,9 +65,9 @@ html[data-tema="claro"] .form-group input{background:#fff;color:var(--text);bord
       <h1>Neura<span>Seg</span></h1>
       <div class="tag">GESTÃO INTELIGENTE DE DVRs</div>
       <div class="feature-row">
-        <div><b>◇</b>Monitoramento<br>centralizado</div>
-        <div><b>ϟ</b>Acesso<br>rápido</div>
-        <div><b>▥</b>Mais controle<br>e segurança</div>
+        <div><b>{{ icon('shield-camera', 22) }}</b>Monitoramento<br>centralizado</div>
+        <div><b>{{ icon('zap', 22) }}</b>Acesso<br>rápido</div>
+        <div><b>{{ icon('shield-check', 22) }}</b>Mais controle<br>e segurança</div>
       </div>
     </div>
   </section>
@@ -87,10 +88,12 @@ html[data-tema="claro"] .form-group input{background:#fff;color:var(--text);bord
           <label for="senha">Senha</label>
           <div class="password-box">
             <input id="senha" name="senha" type="password" placeholder="Digite sua senha" autocomplete="current-password" required>
-            <button class="show-pass" type="button" onclick="togglePassword()" aria-label="Mostrar ou ocultar senha">◉</button>
+            <button class="show-pass" type="button" onclick="togglePassword()" aria-label="Mostrar ou ocultar senha" id="btnTogglePass">
+              <span id="iconeOlhoAberto">{{ icon('eye', 18) }}</span><span id="iconeOlhoFechado" style="display:none;">{{ icon('eye-off', 18) }}</span>
+            </button>
           </div>
         </div>
-        <button class="submit-login" type="submit">↳ &nbsp; Entrar</button>
+        <button class="submit-login" type="submit">Entrar {{ icon('chevron-right', 16) }}</button>
       </form>
       <div class="login-version">NeuraSeg v1.0.0</div>
     </div>
@@ -99,7 +102,10 @@ html[data-tema="claro"] .form-group input{background:#fff;color:var(--text);bord
 <script>
 function togglePassword(){
  const input=document.getElementById('senha');
- input.type=input.type==='password'?'text':'password';
+ const visivel = input.type === 'password';
+ input.type = visivel ? 'text' : 'password';
+ document.getElementById('iconeOlhoAberto').style.display = visivel ? 'none' : '';
+ document.getElementById('iconeOlhoFechado').style.display = visivel ? '' : 'none';
 }
 function atualizarIconeTema() {
   var claro = document.documentElement.getAttribute('data-tema') === 'claro';

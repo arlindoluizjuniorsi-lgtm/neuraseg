@@ -1,7 +1,8 @@
 {% extends "base.html" %}
+{% from "_icons.html" import icon %}
 {% block titulo %}Gravações — {{ dvr.nome }}{% endblock %}
 {% block topbar_acoes %}
-  <a class="btn-secundario" href="{{ url_for('dvr_detalhe', dvr_id=dvr.id) }}">← Voltar</a>
+  <a class="btn-secundario" href="{{ url_for('dvr_detalhe', dvr_id=dvr.id) }}">{{ icon('chevron-left', 14) }} Voltar</a>
 {% endblock %}
 
 {% block content %}

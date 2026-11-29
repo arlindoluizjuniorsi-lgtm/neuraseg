@@ -1,18 +1,19 @@
 {% extends "base.html" %}
+{% from "_icons.html" import icon %}
 {% block titulo %}Dashboard{% endblock %}
 {% block subtitulo %}Visão geral do seu sistema de monitoramento{% endblock %}
 {% block topbar_acoes %}
   {% if usuario_logado and usuario_logado.papel == 'admin' %}
-  <button class="btn btn-primary" onclick="window.location.href='{{ url_for('dvr_novo') }}'">＋ Novo dispositivo</button>
+  <button class="btn btn-primary" onclick="window.location.href='{{ url_for('dvr_novo') }}'">{{ icon('plus', 15) }} Novo dispositivo</button>
   {% endif %}
 {% endblock %}
 
 {% block content %}
 <section class="stats">
-  <article class="stat"><div class="stat-top">DVRs cadastrados <span class="stat-icon">▣</span></div><div class="stat-value">{{ dvrs|length }}</div><div class="stat-note">Dispositivos registrados</div></article>
-  <article class="stat"><div class="stat-top">Câmeras ativas <span class="stat-icon" style="color:var(--green)">◉</span></div><div class="stat-value">{{ total_canais }}</div><div class="stat-note">Canais monitorados</div></article>
-  <article class="stat"><div class="stat-top">Dispositivos online <span class="stat-icon" style="color:var(--blue)">●</span></div><div class="stat-value" id="statOnline">—</div><div class="stat-note">Conectividade confirmada</div></article>
-  <article class="stat"><div class="stat-top">Alertas (24h) <span class="stat-icon" style="color:var(--red)">⚠</span></div><div class="stat-value">{{ eventos_24h }}</div><div class="stat-note">Eventos detectados nas últimas 24h</div>
+  <article class="stat"><div class="stat-top">DVRs cadastrados <span class="stat-icon">{{ icon('camera', 20) }}</span></div><div class="stat-value">{{ dvrs|length }}</div><div class="stat-note">Dispositivos registrados</div></article>
+  <article class="stat"><div class="stat-top">Câmeras ativas <span class="stat-icon" style="color:var(--green)">{{ icon('video', 20) }}</span></div><div class="stat-value">{{ total_canais }}</div><div class="stat-note">Canais monitorados</div></article>
+  <article class="stat"><div class="stat-top">Dispositivos online <span class="stat-icon" style="color:var(--blue)">{{ icon('wifi', 20) }}</span></div><div class="stat-value" id="statOnline">—</div><div class="stat-note">Conectividade confirmada</div></article>
+  <article class="stat"><div class="stat-top">Alertas (24h) <span class="stat-icon" style="color:var(--red)">{{ icon('alert', 20) }}</span></div><div class="stat-value">{{ eventos_24h }}</div><div class="stat-note">Eventos detectados nas últimas 24h</div>
     {% if eventos_24h > 0 %}
     <svg class="sparkline" viewBox="0 0 100 26" preserveAspectRatio="none">
       <polyline points="{{ sparkline_pontos }}" fill="none" stroke="var(--red)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
@@ -28,7 +29,7 @@
     {% if dvrs %}
     {% set dvr = dvrs[0] %}
     <div class="device-head">
-      <div class="device-thumb">{% if dvr.tipo == 'dahua' %}<img src="/static/img/dvr_intelbras.png" alt="DVR">{% else %}▣{% endif %}</div>
+      <div class="device-thumb">{% if dvr.tipo == 'dahua' %}<img src="/static/img/dvr_intelbras.png" alt="DVR">{% else %}{{ icon('camera', 34) }}{% endif %}</div>
       <div><div class="device-name">{{ dvr.nome }}</div><div class="device-sub">{{ 'Intelbras / Dahua' if dvr.tipo == 'dahua' else 'ONVIF' }} · {{ 'Conexão via VPN' if dvr.bridge_host else 'Conexão direta' }}</div></div>
       <span class="online" id="badgeDestaque">checando…</span>
     </div>
@@ -39,16 +40,16 @@
       <div>Cliente<strong>{{ dvr.cliente }}</strong></div>
     </div>
     <div class="device-actions">
-      <button class="btn btn-primary" onclick="window.location.href='{{ url_for('dvr_live_grade', dvr_id=dvr.id) }}'">▶ Visualizar</button>
+      <button class="btn btn-primary" onclick="window.location.href='{{ url_for('dvr_live_grade', dvr_id=dvr.id) }}'">{{ icon('play', 14) }} Visualizar</button>
       {% if usuario_logado.papel == 'admin' %}
-      <button class="btn-secundario" onclick="window.location.href='{{ url_for('dvr_editar', dvr_id=dvr.id) }}'">⚙ Gerenciar</button>
+      <button class="btn-secundario" onclick="window.location.href='{{ url_for('dvr_editar', dvr_id=dvr.id) }}'">{{ icon('settings', 14) }} Gerenciar</button>
       {% endif %}
       {% if usuario_logado.papel in ('admin', 'operador') %}
-      <button class="btn-secundario" onclick="window.location.href='{{ url_for('gravacoes', dvr_id=dvr.id) }}'">▥ Gravações</button>
+      <button class="btn-secundario" onclick="window.location.href='{{ url_for('gravacoes', dvr_id=dvr.id) }}'">{{ icon('video', 14) }} Gravações</button>
       {% endif %}
     </div>
     {% if dvrs|length > 1 %}
-    <div style="margin-top:14px; text-align:right;"><a href="{{ url_for('dispositivos') }}" style="font-size:12.5px; color:var(--orange);">Ver todos os {{ dvrs|length }} dispositivos →</a></div>
+    <div style="margin-top:14px; text-align:right;"><a href="{{ url_for('dispositivos') }}" style="font-size:12.5px; color:var(--orange); display:inline-flex; align-items:center; gap:4px;">Ver todos os {{ dvrs|length }} dispositivos {{ icon('chevron-right', 12) }}</a></div>
     {% endif %}
     {% else %}
     <div class="vazio">Nenhum dispositivo liberado pra você ainda.</div>
@@ -124,7 +125,7 @@ if (dvrIds.length === 0) {
         if (id === primeiroId) {
           var badge = document.getElementById('badgeDestaque');
           if (badge) {
-            badge.textContent = (d.online ? '● Online' : '● Offline');
+            badge.innerHTML = '<span class="bolinha ' + (d.online ? 'ok' : 'off') + '"></span> ' + (d.online ? 'Online' : 'Offline');
             if (!d.online) badge.classList.add('offline');
           }
         }

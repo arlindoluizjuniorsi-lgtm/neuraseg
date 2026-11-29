@@ -27,9 +27,10 @@
 </style>
 </head>
 <body>
+{% from "_icons.html" import icon %}
 <header>
   <strong>🎥 {{ dvr.nome }} — Canal {{ canal }}</strong>
-  <a href="{{ url_for('dvr_detalhe', dvr_id=dvr.id) }}">← Voltar</a>
+  <a href="{{ url_for('dvr_detalhe', dvr_id=dvr.id) }}" style="display:inline-flex;align-items:center;gap:4px;">{{ icon('chevron-left', 13) }} Voltar</a>
 </header>
 <div class="player-wrap">
   <video id="player" controls autoplay muted playsinline></video>
@@ -49,9 +50,9 @@
     <button onclick="pular(30)">30s »»</button>
   </div>
   <div class="transporte">
-    <a href="{{ url_for('gravacoes_baixar', dvr_id=dvr.id, canal=canal, qualidade=qualidade, inicio=inicio, fim=fim) }}">⬇ Baixar este trecho (MP4)</a>
+    <a href="{{ url_for('gravacoes_baixar', dvr_id=dvr.id, canal=canal, qualidade=qualidade, inicio=inicio, fim=fim) }}" style="display:inline-flex;align-items:center;gap:5px;">{{ icon('download', 14) }} Baixar este trecho (MP4)</a>
     {% if filepath %}
-    <a href="{{ url_for('gravacoes_baixar_arquivo', dvr_id=dvr.id, filepath=filepath) }}">⬇ Baixar arquivo original (.dav)</a>
+    <a href="{{ url_for('gravacoes_baixar_arquivo', dvr_id=dvr.id, filepath=filepath) }}" style="display:inline-flex;align-items:center;gap:5px;">{{ icon('download', 14) }} Baixar arquivo original (.dav)</a>
     {% endif %}
   </div>
   {% endif %}

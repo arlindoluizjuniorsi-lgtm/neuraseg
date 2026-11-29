@@ -32,7 +32,8 @@ html[data-tema="claro"] .topbar{background:rgba(255,255,255,.94)}
 .config-wrap{position:relative}
 .config-dropdown{display:none;position:absolute;top:48px;right:0;min-width:190px;background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:8px;box-shadow:0 14px 34px rgba(0,0,0,.4);z-index:20}
 .config-dropdown.aberto{display:block}
-.config-dropdown a{display:block;padding:10px 12px;border-radius:8px;color:var(--text);font-size:13px;text-decoration:none}
+.config-dropdown a{display:flex;align-items:center;gap:8px;padding:10px 12px;border-radius:8px;color:var(--text);font-size:13px;text-decoration:none}
+.config-dropdown a svg{flex-shrink:0;opacity:.85}
 .config-dropdown a:hover,.config-dropdown a.ativo{background:linear-gradient(90deg,rgba(255,121,0,.22),rgba(255,121,0,.04));color:#fff}
 .icon-btn{width:38px;height:38px;border:1px solid var(--line);border-radius:50%;background:var(--panel);color:var(--muted);display:flex;align-items:center;justify-content:center;font-size:16px}
 .icon-btn:hover{color:var(--orange);border-color:var(--orange)}
@@ -42,7 +43,8 @@ html[data-tema="claro"] .topbar{background:rgba(255,255,255,.94)}
 .nav{display:flex;align-items:center;gap:13px;padding:13px 14px;border-radius:10px;color:var(--muted);text-decoration:none;margin:3px 0;font-size:14px;border:1px solid transparent;white-space:nowrap;overflow:hidden}
 .nav:hover,.nav.active{background:linear-gradient(90deg,rgba(255,121,0,.22),rgba(255,121,0,.04));border-color:rgba(255,121,0,.25);color:var(--text)}
 .nav.active{box-shadow:inset 3px 0 var(--orange)}
-.nav-icon{width:20px;text-align:center;color:var(--orange);font-size:17px;flex-shrink:0}
+.nav-icon{width:20px;display:inline-flex;align-items:center;justify-content:center;color:var(--orange);flex-shrink:0}
+.nav-icon svg{display:block}
 .side-bottom{margin-top:auto;border-top:1px solid var(--line);padding:18px 12px;color:var(--muted);font-size:12px;line-height:1.6}
 .side-toggle{width:100%;background:none;border:1px solid var(--line);border-radius:8px;color:var(--muted);padding:8px;margin-bottom:8px;display:flex;align-items:center;justify-content:center;gap:8px;font-size:12px}
 .side-toggle:hover{color:var(--text);border-color:var(--orange)}
@@ -95,6 +97,7 @@ input:focus,select:focus{outline:none;border-color:var(--orange)}
 {% block head_extra %}{% endblock %}
 </head>
 <body>
+{% from "_icons.html" import icon %}
 <div class="app">
 <header class="topbar">
   <div class="brand">
@@ -104,18 +107,18 @@ input:focus,select:focus{outline:none;border-color:var(--orange)}
   <div class="status-pill"><span class="dot"></span>Sistema operacional &nbsp;|&nbsp; <span id="relogioTopo">--:--</span></div>
   <div class="top-actions">
     <button class="icon-btn" title="Alternar tema" onclick="alternarTema()" id="btnTema">
-      <span id="iconeTemaLua">☾</span><span id="iconeTemaSol" style="display:none;">☀</span>
+      <span id="iconeTemaLua">{{ icon('moon', 17) }}</span><span id="iconeTemaSol" style="display:none;">{{ icon('sun', 17) }}</span>
     </button>
     {% if usuario_logado and usuario_logado.papel != 'tecnico' %}
-    <a class="icon-btn" href="{{ url_for('eventos') }}" title="Eventos">♧</a>
+    <a class="icon-btn" href="{{ url_for('eventos') }}" title="Eventos">{{ icon('bell', 17) }}</a>
     {% endif %}
     {% if usuario_logado and usuario_logado.papel == 'admin' %}
     <div class="config-wrap">
-      <button class="icon-btn" title="Configurações" onclick="alternarConfig(event)" id="btnConfig">⚙</button>
+      <button class="icon-btn" title="Configurações" onclick="alternarConfig(event)" id="btnConfig">{{ icon('settings', 17) }}</button>
       <div class="config-dropdown" id="configDropdown">
-        <a href="{{ url_for('senha_lote') }}" class="{{ 'ativo' if secao == 'senha_lote' }}">⚿ Senha em lote</a>
-        <a href="{{ url_for('api_chaves') }}" class="{{ 'ativo' if secao == 'api' }}">⌘ API</a>
-        <a href="{{ url_for('usuarios') }}" class="{{ 'ativo' if secao == 'usuarios' }}">♙ Usuários</a>
+        <a href="{{ url_for('senha_lote') }}" class="{{ 'ativo' if secao == 'senha_lote' }}">{{ icon('key', 15) }} Senha em lote</a>
+        <a href="{{ url_for('api_chaves') }}" class="{{ 'ativo' if secao == 'api' }}">{{ icon('code', 15) }} API</a>
+        <a href="{{ url_for('usuarios') }}" class="{{ 'ativo' if secao == 'usuarios' }}">{{ icon('users', 15) }} Usuários</a>
       </div>
     </div>
     {% endif %}
@@ -124,25 +127,25 @@ input:focus,select:focus{outline:none;border-color:var(--orange)}
 <div class="layout">
   <aside class="sidebar" id="sidebar">
     <div class="nav-title">MENU PRINCIPAL</div>
-    <a class="nav {{ 'active' if secao == 'home' }}" href="{{ url_for('dashboard') }}" title="Visão geral"><span class="nav-icon">▦</span><span>Dashboard</span></a>
-    <a class="nav {{ 'active' if secao == 'dispositivos' }}" href="{{ url_for('dispositivos') }}" title="Dispositivos"><span class="nav-icon">▣</span><span>Dispositivos</span></a>
-    <a class="nav {{ 'active' if secao == 'mosaico' }}" href="{{ url_for('mosaico') }}" title="Mosaico ao vivo"><span class="nav-icon">⊞</span><span>Mosaico</span></a>
-    <a class="nav {{ 'active' if secao == 'tv' }}" href="{{ url_for('tv_dispositivos') }}" title="TVs pareadas"><span class="nav-icon">▭</span><span>TVs pareadas</span></a>
+    <a class="nav {{ 'active' if secao == 'home' }}" href="{{ url_for('dashboard') }}" title="Visão geral"><span class="nav-icon">{{ icon('home', 18) }}</span><span>Dashboard</span></a>
+    <a class="nav {{ 'active' if secao == 'dispositivos' }}" href="{{ url_for('dispositivos') }}" title="Dispositivos"><span class="nav-icon">{{ icon('camera', 18) }}</span><span>Dispositivos</span></a>
+    <a class="nav {{ 'active' if secao == 'mosaico' }}" href="{{ url_for('mosaico') }}" title="Mosaico ao vivo"><span class="nav-icon">{{ icon('grid', 18) }}</span><span>Mosaico</span></a>
+    <a class="nav {{ 'active' if secao == 'tv' }}" href="{{ url_for('tv_dispositivos') }}" title="TVs pareadas"><span class="nav-icon">{{ icon('tv', 18) }}</span><span>TVs pareadas</span></a>
     {% if usuario_logado and usuario_logado.papel != 'tecnico' %}
-    <a class="nav {{ 'active' if secao == 'eventos' }}" href="{{ url_for('eventos') }}" title="Eventos"><span class="nav-icon">◷</span><span>Eventos</span></a>
+    <a class="nav {{ 'active' if secao == 'eventos' }}" href="{{ url_for('eventos') }}" title="Eventos"><span class="nav-icon">{{ icon('bell', 18) }}</span><span>Eventos</span></a>
     {% endif %}
     {% if usuario_logado and usuario_logado.papel == 'admin' %}
-    <a class="nav {{ 'active' if secao == 'scan' }}" href="{{ url_for('scan_rede') }}" title="Escanear rede"><span class="nav-icon">⌕</span><span>Escanear rede</span></a>
-    <a class="nav {{ 'active' if secao == 'novo' }}" href="{{ url_for('dvr_novo') }}" title="Novo dispositivo"><span class="nav-icon">＋</span><span>Novo dispositivo</span></a>
+    <a class="nav {{ 'active' if secao == 'scan' }}" href="{{ url_for('scan_rede') }}" title="Escanear rede"><span class="nav-icon">{{ icon('search', 18) }}</span><span>Escanear rede</span></a>
+    <a class="nav {{ 'active' if secao == 'novo' }}" href="{{ url_for('dvr_novo') }}" title="Novo dispositivo"><span class="nav-icon">{{ icon('plus', 18) }}</span><span>Novo dispositivo</span></a>
     {% endif %}
     <div class="side-bottom">
       {% if usuario_logado %}
       <div class="side-bottom-info">Conectado como<br><strong style="color:var(--text)">{{ usuario_logado.nome }}</strong><br>{{ PAPEIS_LABEL.get(usuario_logado.papel, usuario_logado.papel) }}</div>
       {% endif %}
       <button class="side-toggle" onclick="alternarSidebar()" title="Recolher menu" style="margin-top:12px;">
-        <span id="iconeRecolherE">«</span><span id="iconeRecolherD" style="display:none;">»</span><span class="rotulo">Recolher</span>
+        <span id="iconeRecolherE">{{ icon('chevron-left', 15) }}</span><span id="iconeRecolherD" style="display:none;">{{ icon('chevron-right', 15) }}</span><span class="rotulo">Recolher</span>
       </button>
-      <a class="side-sair" href="{{ url_for('logout') }}">↩ <span class="rotulo">Sair</span></a>
+      <a class="side-sair" href="{{ url_for('logout') }}">{{ icon('logout', 15) }} <span class="rotulo">Sair</span></a>
       <div style="margin-top:10px;">NeuraSeg · versão 1.0.0</div>
     </div>
   </aside>
