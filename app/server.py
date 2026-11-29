@@ -192,6 +192,15 @@ def init_db():
             ultimo_erro TEXT
         )"""
     )
+    conn.execute(
+        """CREATE TABLE IF NOT EXISTS tv_mosaico_canais (
+            dispositivo_id INTEGER NOT NULL,
+            dvr_id INTEGER NOT NULL,
+            canal INTEGER NOT NULL,
+            ordem INTEGER NOT NULL DEFAULT 0,
+            PRIMARY KEY (dispositivo_id, dvr_id, canal)
+        )"""
+    )
     conn.commit()
     # Bootstrap: se ainda não existe nenhum usuário, cria um admin a partir
     # das credenciais que já estavam no .env -- assim ninguém fica trancado
@@ -601,12 +610,24 @@ def usuario_tv_atual():
     return dispositivo, usuario
 
 
+def _licenca_bloqueia_acesso() -> bool:
+    """True se essa instalação tem licença comercial configurada E ela
+    está bloqueada/cancelada. Sem NEURASEG_LICENCA_CHAVE (instalação sem
+    licenciamento, como a pessoal), nunca bloqueia nada."""
+    if not NEURASEG_LICENCA_CHAVE:
+        return False
+    lic = _licenca_atual()
+    return lic["status"] in ("bloqueada", "cancelada")
+
+
 def requer_tv_token(view):
     @wraps(view)
     def wrapped(*args, **kwargs):
         dispositivo, usuario = usuario_tv_atual()
         if not dispositivo or not usuario:
             return jsonify({"erro": "token de TV inválido ou revogado"}), 401
+        if _licenca_bloqueia_acesso():
+            return jsonify({"erro": "acesso suspenso -- licença do NeuraSeg pendente"}), 402
         request.tv_usuario = usuario
         request.tv_dispositivo = dispositivo
         return view(*args, **kwargs)
@@ -1216,6 +1237,8 @@ def live_hls_proxy(subpath):
         dispositivo_tv, usuario = usuario_tv_atual()
     if not usuario:
         return redirect(url_for("login", proximo=request.path))
+    if dispositivo_tv and _licenca_bloqueia_acesso():
+        return "Acesso suspenso -- licença do NeuraSeg pendente", 402
     casa = re.match(r"dvr(\d+)ch", subpath)
     if casa:
         dvr_id = int(casa.group(1))
@@ -1613,6 +1636,55 @@ def tv_dispositivo_editar(dispositivo_id):
     return render_template("tv_dispositivo_editar.html", dispositivo=disp, dvrs=dvrs_disponiveis, selecionados=selecionados)
 
 
+@app.route("/tv/dispositivos/<int:dispositivo_id>/mosaico", methods=["GET", "POST"])
+@login_required
+def tv_dispositivo_mosaico(dispositivo_id):
+    """Escolhe quais canais (não só quais DVRs) essa TV mostra na tela de
+    mosaico -- até 9, pra não pesar demais num TV box comum. O app
+    também deixa montar isso direto nele; os dois mexem na mesma
+    tabela, então o que foi feito num lugar aparece no outro."""
+    usuario = usuario_atual()
+    conn = get_conn()
+    disp = conn.execute("SELECT * FROM tv_dispositivos WHERE id = ?", (dispositivo_id,)).fetchone()
+    if not disp or (usuario["papel"] != "admin" and disp["usuario_id"] != usuario["id"]):
+        conn.close()
+        return "Acesso negado", 403
+
+    # só os canais dos DVRs que JÁ estão liberados nessa TV especificamente
+    dvrs_liberados = conn.execute(
+        """SELECT d.* FROM dvrs d JOIN tv_dispositivo_dvrs td ON td.dvr_id = d.id
+           WHERE td.dispositivo_id = ? ORDER BY d.nome""",
+        (dispositivo_id,),
+    ).fetchall()
+
+    if request.method == "POST":
+        ids_liberados = {d["id"] for d in dvrs_liberados}
+        pares = []
+        for valor in request.form.getlist("canal"):
+            dvr_id_str, canal_str = valor.split(":")
+            dvr_id, canal = int(dvr_id_str), int(canal_str)
+            if dvr_id in ids_liberados:
+                pares.append((dvr_id, canal))
+        pares = pares[:9]
+        conn.execute("DELETE FROM tv_mosaico_canais WHERE dispositivo_id = ?", (dispositivo_id,))
+        conn.executemany(
+            "INSERT INTO tv_mosaico_canais (dispositivo_id, dvr_id, canal, ordem) VALUES (?, ?, ?, ?)",
+            [(dispositivo_id, dvr_id, canal, i) for i, (dvr_id, canal) in enumerate(pares)],
+        )
+        conn.commit()
+        conn.close()
+        return redirect(url_for("tv_dispositivos"))
+
+    selecionados = {
+        (r["dvr_id"], r["canal"])
+        for r in conn.execute("SELECT dvr_id, canal FROM tv_mosaico_canais WHERE dispositivo_id = ?", (dispositivo_id,))
+    }
+    conn.close()
+    return render_template(
+        "tv_dispositivo_mosaico.html", dispositivo=disp, dvrs=dvrs_liberados, selecionados=selecionados,
+    )
+
+
 @app.route("/tv/dispositivos/<int:dispositivo_id>/revogar", methods=["POST"])
 @login_required
 def tv_dispositivo_revogar(dispositivo_id):
@@ -1623,6 +1695,7 @@ def tv_dispositivo_revogar(dispositivo_id):
     else:
         conn.execute("DELETE FROM tv_dispositivos WHERE id = ? AND usuario_id = ?", (dispositivo_id, usuario["id"]))
     conn.execute("DELETE FROM tv_dispositivo_dvrs WHERE dispositivo_id = ?", (dispositivo_id,))
+    conn.execute("DELETE FROM tv_mosaico_canais WHERE dispositivo_id = ?", (dispositivo_id,))
     conn.commit()
     conn.close()
     return redirect(url_for("tv_dispositivos"))
@@ -1663,6 +1736,53 @@ def tv_api_preparar_live(dvr_id, canal):
     except (mediamtx.MediaMtxError, DahuaError) as exc:
         return jsonify({"erro": str(exc)}), 502
     return jsonify({"path_hls": path_hls, "url_hls": url_for("live_hls_proxy", subpath=path_hls.split("/live-hls/")[1], _external=True)})
+
+
+@app.route("/tv/api/mosaico")
+@requer_tv_token
+def tv_api_mosaico_listar():
+    """Canais que essa TV mostra em mosaico (tela com várias câmeras ao
+    mesmo tempo) -- pode ter sido configurado tanto no app (que salva
+    aqui via POST) quanto por um admin direto no NeuraSeg."""
+    conn = get_conn()
+    linhas = conn.execute(
+        """SELECT m.dvr_id, m.canal, d.nome AS dvr_nome
+           FROM tv_mosaico_canais m JOIN dvrs d ON d.id = m.dvr_id
+           WHERE m.dispositivo_id = ? ORDER BY m.ordem""",
+        (request.tv_dispositivo["id"],),
+    ).fetchall()
+    conn.close()
+    return jsonify([
+        {"dvrId": r["dvr_id"], "canal": r["canal"], "titulo": f"{r['dvr_nome']} — Canal {r['canal']}"}
+        for r in linhas
+    ])
+
+
+@app.route("/tv/api/mosaico", methods=["POST"])
+@requer_tv_token
+def tv_api_mosaico_salvar():
+    """O próprio app de TV chama isso quando a pessoa monta o mosaico
+    direto nela -- assim fica salvo pra próxima vez, e também visível
+    pra editar depois pelo NeuraSeg."""
+    dispositivo_id = request.tv_dispositivo["id"]
+    dados = request.get_json(silent=True) or {}
+    canais = dados.get("canais") or []
+    conn = get_conn()
+    conn.execute("DELETE FROM tv_mosaico_canais WHERE dispositivo_id = ?", (dispositivo_id,))
+    ordem = 0
+    for item in canais[:9]:  # limite de 9 (grade 3x3) -- mais que isso pesa demais num TV box comum
+        dvr_id = int(item.get("dvrId", 0))
+        canal = int(item.get("canal", 0))
+        if not dvr_acessivel_tv(dispositivo_id, dvr_id):
+            continue  # ignora silenciosamente -- não deixa salvar canal que essa TV não pode ver
+        conn.execute(
+            "INSERT OR IGNORE INTO tv_mosaico_canais (dispositivo_id, dvr_id, canal, ordem) VALUES (?, ?, ?, ?)",
+            (dispositivo_id, dvr_id, canal, ordem),
+        )
+        ordem += 1
+    conn.commit()
+    conn.close()
+    return jsonify({"ok": True})
 
 
 # -------------------------------------------------------------- usuários ---

@@ -15,6 +15,7 @@
       <td>{{ d.ultimo_uso[:19].replace('T',' ') if d.ultimo_uso else 'nunca' }}</td>
       <td style="white-space:nowrap;">
         <a href="{{ url_for('tv_dispositivo_editar', dispositivo_id=d.id) }}" class="btn-secundario" style="padding:5px 12px; font-size:12px;">Editar DVRs</a>
+        <a href="{{ url_for('tv_dispositivo_mosaico', dispositivo_id=d.id) }}" class="btn-secundario" style="padding:5px 12px; font-size:12px;">Mosaico</a>
         <form method="POST" action="{{ url_for('tv_dispositivo_revogar', dispositivo_id=d.id) }}" style="display:inline;" onsubmit="return confirm('Revogar essa TV? Ela perde acesso aos DVRs imediatamente.');">
           <button type="submit" class="btn-secundario btn-perigo" style="padding:5px 12px; font-size:12px;">Revogar</button>
         </form>

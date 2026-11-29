@@ -1,0 +1,30 @@
+{% extends "base.html" %}
+{% block titulo %}Mosaico — {{ dispositivo.nome }}{% endblock %}
+{% block subtitulo %}<div class="sub">Escolha até 9 canais pra essa TV mostrar em mosaico</div>{% endblock %}
+
+{% block content %}
+<div class="card" style="max-width:560px;">
+  {% if not dvrs %}
+  <div class="vazio">Essa TV ainda não tem nenhum DVR liberado -- libere em "Editar DVRs" primeiro.</div>
+  {% else %}
+  <form method="POST">
+    <p style="color:var(--muted); font-size:13px; margin-top:0;">Máximo 9 canais (grade 3×3) -- mais que isso pesa demais num TV box comum.</p>
+    {% for dvr in dvrs %}
+    <label style="margin-top:18px; display:block;">{{ dvr.nome }}</label>
+    {% for i in range(1, dvr.canais + 1) %}
+    <div style="display:flex; align-items:center; gap:8px; padding:5px 0;">
+      <input type="checkbox" name="canal" value="{{ dvr.id }}:{{ i }}" id="c{{ dvr.id }}_{{ i }}"
+             {{ 'checked' if (dvr.id, i) in selecionados }} style="width:auto;">
+      <label for="c{{ dvr.id }}_{{ i }}" style="margin:0; font-weight:400; color:var(--text);">Canal {{ i }}</label>
+    </div>
+    {% endfor %}
+    {% endfor %}
+
+    <div style="display:flex; gap:10px; margin-top:20px;">
+      <button class="btn" type="submit">Salvar mosaico</button>
+      <a class="btn btn-secundario" href="{{ url_for('tv_dispositivos') }}">Cancelar</a>
+    </div>
+  </form>
+  {% endif %}
+</div>
+{% endblock %}
