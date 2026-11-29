@@ -1,0 +1,42 @@
+# Config do MediaMTX pro instalador Docker -- só converte RTSP (dos DVRs
+# na rede do cliente) pra HLS (pro navegador). Binda em 0.0.0.0 porque
+# precisa ser alcançado pelo container do NeuraSeg via nome de serviço
+# ("mediamtx"), mas NENHUMA porta daqui é publicada pro host no
+# docker-compose.yml -- só o NeuraSeg fala com ele, nunca a internet.
+
+logLevel: info
+logDestinations: [stdout]
+
+api: yes
+apiAddress: 0.0.0.0:9997
+
+hls: yes
+hlsAddress: 0.0.0.0:8888
+hlsAllowOrigins: ['*']
+hlsVariant: fmp4
+hlsSegmentCount: 7
+
+rtsp: no
+rtmp: no
+webrtc: no
+srt: no
+moq: no
+
+# Por padrão o MediaMTX só libera a API (e os outros protocolos) pra
+# quem chama de 127.0.0.1 -- mas aqui quem chama é OUTRO container (o
+# neuraseg), então a origem da chamada não é localhost do ponto de
+# vista do MediaMTX. Como nenhuma porta daqui é publicada pro host
+# (olha o docker-compose.yml), seguir sem restrição de IP aqui dentro é
+# seguro -- a única coisa alcançável de fora do compose continua sendo
+# zero.
+authInternalUsers:
+  - user: any
+    ips: []
+    permissions:
+      - action: api
+      - action: read
+      - action: publish
+
+# Nenhum path fixo -- cada canal de cada DVR é registrado dinamicamente
+# pelo NeuraSeg quando alguém abre o live view.
+paths:

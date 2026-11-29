@@ -1,0 +1,27 @@
+services:
+  mediamtx:
+    image: bluenviron/mediamtx:1.21.4
+    container_name: neuraseg-mediamtx
+    restart: unless-stopped
+    volumes:
+      - ./mediamtx.yml:/mediamtx.yml:ro
+    # Sem "ports:" de propósito -- só o container do neuraseg precisa
+    # falar com esse aqui, via a rede interna do compose. Nada daqui é
+    # exposto pro host nem pra internet.
+
+  neuraseg:
+    build: .
+    container_name: neuraseg
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      MEDIAMTX_API_URL: http://mediamtx:9997
+      MEDIAMTX_HLS_URL: http://mediamtx:8888
+      NEURASEG_BIND_HOST: 0.0.0.0
+    volumes:
+      - ./data:/opt/neuraseg/data
+    ports:
+      - "8100:8100"
+    depends_on:
+      - mediamtx

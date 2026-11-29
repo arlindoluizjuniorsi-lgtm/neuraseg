@@ -1,0 +1,76 @@
+NeuraSeg -- Instalador
+=======================
+
+Isso instala o NeuraSeg (sistema de monitoramento de DVRs) inteiro --
+servidor + conversor de vídeo -- com um único comando, em qualquer
+computador/servidor (Windows ou Linux), sem precisar instalar Python
+nem nenhuma outra dependência manualmente.
+
+
+PASSO 1 -- Instalar o Docker
+----------------------------
+
+Windows:
+  1. Baixe o Docker Desktop em https://www.docker.com/products/docker-desktop
+  2. Instale e reinicie o computador quando ele pedir (ativa o WSL2).
+  3. Abra o Docker Desktop uma vez e espere o ícone da baleia ficar "verde".
+
+Linux:
+  Siga https://docs.docker.com/engine/install/ pra sua distribuição
+  (geralmente é um script oficial de uma linha).
+
+
+PASSO 2 -- Configurar
+---------------------
+
+  1. Copie o arquivo ".env.example" e renomeie a cópia pra ".env"
+  2. Abra o ".env" num editor de texto e preencha:
+     - NEURASEG_USER / NEURASEG_PASS -- usuário e senha do primeiro acesso
+     - NEURASEG_SECRET_KEY e NEURASEG_FERNET_KEY -- gere com os comandos
+       que estão escritos nos comentários do próprio arquivo (precisa
+       ter Python instalado só pra gerar essas duas linhas, ou peça pra
+       quem está instalando gerar numa outra máquina)
+
+  IMPORTANTE: depois que você já tiver DVRs cadastrados, nunca mude o
+  NEURASEG_FERNET_KEY -- as senhas de DVR salvas ficam ilegíveis se essa
+  chave mudar.
+
+
+PASSO 3 -- Subir o sistema
+--------------------------
+
+Abra um terminal (PowerShell no Windows, ou qualquer terminal no Linux)
+dentro desta pasta e rode:
+
+  docker compose up -d
+
+Na primeira vez isso baixa e prepara tudo -- pode levar alguns minutos.
+Depois de pronto, acesse:
+
+  http://localhost:8100
+
+(ou pelo IP do computador na rede, se for acessar de outro aparelho:
+http://IP-DO-SERVIDOR:8100)
+
+
+COMANDOS ÚTEIS
+--------------
+
+  docker compose up -d        -> liga o sistema
+  docker compose down          -> desliga o sistema (os dados continuam salvos)
+  docker compose logs -f        -> ver o que está acontecendo em tempo real
+  docker compose pull && docker compose up -d   -> atualizar pra versão mais nova
+
+
+ONDE FICAM OS DADOS
+--------------------
+
+A pasta "data" (do lado desse arquivo) guarda o banco de dados com todos
+os DVRs, usuários e eventos cadastrados. Faça backup dela periodicamente
+-- é só copiar a pasta inteira pra outro lugar.
+
+
+PRECISA DE AJUDA?
+-----------------
+
+Fale com quem te vendeu/instalou esse sistema.

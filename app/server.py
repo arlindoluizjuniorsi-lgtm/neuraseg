@@ -6,9 +6,11 @@ import re
 import secrets
 import sqlite3
 import subprocess
+import socket
 import sys
 import threading
 import time
+import uuid
 from datetime import datetime
 from functools import wraps
 from pathlib import Path
@@ -36,6 +38,14 @@ app.secret_key = os.environ.get("NEURASEG_SECRET_KEY") or secrets.token_hex(32)
 
 NEURASEG_USER = os.environ.get("NEURASEG_USER", "admin")
 NEURASEG_PASS = os.environ.get("NEURASEG_PASS", "")
+
+# Licenciamento -- só entra em ação se NEURASEG_LICENCA_CHAVE estiver
+# definida no .env (é assim que o instalador comercial ativa uma
+# licença). Sem essa variável (como nesta instalação pessoal), nenhuma
+# checagem roda -- comportamento idêntico a antes dessa funcionalidade
+# existir.
+NEURASEG_LICENCA_URL = os.environ.get("NEURASEG_LICENCA_URL", "https://app.creativeinfra.com.br")
+NEURASEG_LICENCA_CHAVE = os.environ.get("NEURASEG_LICENCA_CHAVE", "").strip().upper()
 
 
 @app.before_request
@@ -167,6 +177,21 @@ def init_db():
             PRIMARY KEY (dispositivo_id, dvr_id)
         )"""
     )
+    conn.execute(
+        """CREATE TABLE IF NOT EXISTS licenca_sistema (
+            id INTEGER PRIMARY KEY CHECK (id = 1),
+            chave TEXT,
+            status TEXT,
+            max_dvrs INTEGER,
+            inclui_app_tv INTEGER DEFAULT 0,
+            fingerprint TEXT,
+            ativada_em TEXT,
+            data_vencimento TEXT,
+            ultima_verificacao TEXT,
+            dias_restantes_carencia INTEGER,
+            ultimo_erro TEXT
+        )"""
+    )
     conn.commit()
     # Bootstrap: se ainda não existe nenhum usuário, cria um admin a partir
     # das credenciais que já estavam no .env -- assim ninguém fica trancado
@@ -179,6 +204,138 @@ def init_db():
         conn.commit()
         log.info("Usuário admin '%s' criado a partir do .env (bootstrap)", NEURASEG_USER)
     conn.close()
+
+
+# ------------------------------------------------------------- licenciamento ---
+# Só roda quando NEURASEG_LICENCA_CHAVE está definida no .env (instalação
+# comercial via instalador). Ativa uma vez contra o NeuraBusiness e depois
+# verifica 1x/dia -- igual o NeuraDesk já faz, pra quem comprou a licença
+# continuar valendo.
+
+def _calcular_fingerprint() -> str:
+    """Impressão digital deste servidor, usada pra travar a licença nele.
+    Não fica salva só no banco -- se alguém copiar o banco pra outro
+    servidor, a fingerprint calculada lá seria diferente."""
+    hostname = socket.gethostname()
+    mac = uuid.getnode()
+    base = f"{hostname}-{mac}"
+    return hashlib.sha256(base.encode()).hexdigest()[:32]
+
+
+def _licenca_atual():
+    conn = get_conn()
+    conn.execute("INSERT OR IGNORE INTO licenca_sistema (id) VALUES (1)")
+    conn.commit()
+    lic = conn.execute("SELECT * FROM licenca_sistema WHERE id = 1").fetchone()
+    conn.close()
+    return lic
+
+
+def _ativar_licenca():
+    conn = get_conn()
+    lic = conn.execute("SELECT * FROM licenca_sistema WHERE id = 1").fetchone()
+    if lic and lic["fingerprint"]:
+        conn.close()
+        return  # já ativada nesse servidor, nada a fazer
+    fingerprint = _calcular_fingerprint()
+    try:
+        resp = requests.post(
+            f"{NEURASEG_LICENCA_URL}/api/licencas-neuraseg/ativar",
+            json={"chave": NEURASEG_LICENCA_CHAVE, "fingerprint": fingerprint},
+            timeout=15,
+        )
+        dados = resp.json()
+    except Exception as exc:
+        log.warning("[LICENCA] não foi possível ativar: %s", exc)
+        conn.close()
+        return
+    if not dados.get("ok"):
+        log.warning("[LICENCA] ativação recusada: %s", dados.get("erro"))
+        conn.execute(
+            "UPDATE licenca_sistema SET chave = ?, ultimo_erro = ? WHERE id = 1",
+            (NEURASEG_LICENCA_CHAVE, dados.get("erro")),
+        )
+        conn.commit()
+        conn.close()
+        return
+    conn.execute(
+        """UPDATE licenca_sistema SET chave = ?, status = ?, max_dvrs = ?, inclui_app_tv = ?,
+           fingerprint = ?, ativada_em = ?, data_vencimento = ?, ultima_verificacao = ?, ultimo_erro = NULL
+           WHERE id = 1""",
+        (NEURASEG_LICENCA_CHAVE, dados.get("status", "ativa"), dados.get("max_dvrs"),
+         1 if dados.get("inclui_app_tv") else 0, fingerprint, datetime.now().isoformat(),
+         dados.get("data_vencimento"), datetime.now().isoformat()),
+    )
+    conn.commit()
+    conn.close()
+    log.info("[LICENCA] ativada com sucesso pra '%s'", dados.get("empresa_nome", ""))
+
+
+def _loop_verificar_licenca():
+    """Roda em segundo plano, 1x por dia, confirmando com o NeuraBusiness
+    que a licença continua em dia. Se a checagem falhar (sem internet,
+    servidor fora do ar), mantém o último status conhecido -- não
+    bloqueia o cliente por uma instabilidade momentânea."""
+    while True:
+        try:
+            lic = _licenca_atual()
+            if lic["fingerprint"]:
+                try:
+                    resp = requests.post(
+                        f"{NEURASEG_LICENCA_URL}/api/licencas-neuraseg/verificar",
+                        json={"chave": NEURASEG_LICENCA_CHAVE, "fingerprint": lic["fingerprint"]},
+                        timeout=15,
+                    )
+                    dados = resp.json()
+                    conn = get_conn()
+                    if dados.get("ok"):
+                        conn.execute(
+                            """UPDATE licenca_sistema SET status = ?, max_dvrs = ?, inclui_app_tv = ?,
+                               data_vencimento = ?, ultima_verificacao = ?, dias_restantes_carencia = ?,
+                               ultimo_erro = NULL WHERE id = 1""",
+                            (dados.get("situacao"), dados.get("max_dvrs"), 1 if dados.get("inclui_app_tv") else 0,
+                             dados.get("data_vencimento"), datetime.now().isoformat(),
+                             dados.get("dias_restantes_carencia")),
+                        )
+                    else:
+                        conn.execute("UPDATE licenca_sistema SET ultimo_erro = ? WHERE id = 1", (dados.get("erro"),))
+                    conn.commit()
+                    conn.close()
+                except Exception as exc:
+                    conn = get_conn()
+                    conn.execute("UPDATE licenca_sistema SET ultimo_erro = ? WHERE id = 1", (str(exc),))
+                    conn.commit()
+                    conn.close()
+            else:
+                _ativar_licenca()
+        except Exception:
+            log.exception("[LICENCA] erro no loop de verificação")
+        time.sleep(86400)
+
+
+def iniciar_verificacao_licenca():
+    if not NEURASEG_LICENCA_CHAVE:
+        return
+    t = threading.Thread(target=_loop_verificar_licenca, daemon=True, name="licenca")
+    t.start()
+
+
+@app.before_request
+def _checar_licenca_bloqueada():
+    """Derruba usuários não-admin em qualquer requisição se a licença
+    ficar bloqueada/cancelada -- admin sempre entra, pra conseguir ver o
+    aviso e regularizar. Sem NEURASEG_LICENCA_CHAVE configurada (ex: esta
+    instalação pessoal), essa checagem nem roda."""
+    if not NEURASEG_LICENCA_CHAVE or request.endpoint in ("static", "login", "logout"):
+        return None
+    usuario = usuario_atual()
+    if not usuario or usuario["papel"] == "admin":
+        return None
+    lic = _licenca_atual()
+    if lic["status"] in ("bloqueada", "cancelada"):
+        session.clear()
+        return redirect(url_for("login", bloqueado=1))
+    return None
 
 
 def registrar_evento(dvr_id: int, tipo: str, detalhe: str = ""):
@@ -459,7 +616,7 @@ def requer_tv_token(view):
 
 @app.route("/login", methods=["GET", "POST"])
 def login():
-    erro = None
+    erro = "O acesso está temporariamente suspenso por pendência de licença. Contate o administrador." if request.args.get("bloqueado") else None
     if request.method == "POST":
         conn = get_conn()
         u = conn.execute(
@@ -1602,6 +1759,7 @@ def usuario_excluir(usuario_id):
 
 init_db()
 iniciar_monitoramento_eventos()
+iniciar_verificacao_licenca()
 
 if __name__ == "__main__":
     app.run(host="127.0.0.1", port=8100, debug=True)
