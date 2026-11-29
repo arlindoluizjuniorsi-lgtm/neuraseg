@@ -55,6 +55,17 @@ PASSO 2 -- Configurar
        ter Python instalado só pra gerar essas duas linhas, ou peça pra
        quem está instalando gerar numa outra máquina)
 
+  Não tem Python instalado nesse computador? No Windows, abra o
+  PowerShell e rode:
+
+    winget install Python.Python.3.12
+
+  Feche e abra o PowerShell de novo depois de instalar (pra ele
+  reconhecer o comando "python"). Se o winget não funcionar na sua
+  máquina, baixe direto em https://www.python.org/downloads/ -- só
+  lembre de marcar "Add python.exe to PATH" na primeira tela do
+  instalador, senão o comando não funciona no terminal depois.
+
   IMPORTANTE: depois que você já tiver DVRs cadastrados, nunca mude o
   NEURASEG_FERNET_KEY -- as senhas de DVR salvas ficam ilegíveis se essa
   chave mudar.
