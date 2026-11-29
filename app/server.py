@@ -614,6 +614,16 @@ def requer_tv_token(view):
     return wrapped
 
 
+@app.route("/tv/descobrir")
+def tv_descobrir():
+    """Endpoint propositalmente leve e sem autenticação -- só confirma
+    que esse endereço é um NeuraSeg de verdade. Usado pela busca
+    automática do app de TV na rede local (ele varre a sub-rede toda
+    tentando essa rota em cada IP, pra achar o servidor sem precisar
+    digitar nada). Não devolve nenhum dado sensível."""
+    return jsonify({"neuraseg": True})
+
+
 @app.route("/login", methods=["GET", "POST"])
 def login():
     erro = "O acesso está temporariamente suspenso por pendência de licença. Contate o administrador." if request.args.get("bloqueado") else None
