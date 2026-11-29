@@ -7,6 +7,30 @@ computador/servidor (Windows ou Linux), sem precisar instalar Python
 nem nenhuma outra dependência manualmente.
 
 
+PASSO 0 -- Escolher onde deixar essa pasta
+-------------------------------------------
+
+Antes de mexer em qualquer coisa, mova esta pasta inteira (extraída do
+.zip) pro lugar DEFINITIVO dela no servidor -- a partir do Passo 3, tudo
+que o sistema salva (DVRs, usuários, eventos, gravações) fica dentro
+dela, então ela não pode ficar num lugar temporário ou arriscado.
+
+  - Evite: Desktop, Downloads, Documentos, Área de Trabalho, pasta de
+    usuário com nome de pessoa que pode sair da empresa, pendrive.
+  - Evite também pastas sincronizadas com nuvem (OneDrive, Google Drive,
+    Dropbox) -- o banco de dados é um arquivo que fica sendo escrito o
+    tempo todo, e isso conflita com sincronização automática.
+  - Recomendado:
+      Windows: C:\NeuraSeg\
+      Linux:   /opt/neuraseg/  (ou /srv/neuraseg/)
+
+Depois de mover, pode seguir os passos abaixo normalmente -- só não
+mova mais essa pasta depois que o sistema já estiver rodando com DVRs
+cadastrados (se precisar mesmo mudar de lugar, desligue com
+"docker compose down" antes, mova a pasta inteira, e suba de novo com
+"docker compose up -d" já no novo lugar -- os dados vão junto).
+
+
 PASSO 1 -- Instalar o Docker
 ----------------------------
 
