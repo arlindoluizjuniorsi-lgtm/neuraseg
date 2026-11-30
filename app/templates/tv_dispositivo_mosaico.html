@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 {% block titulo %}Mosaico — {{ dispositivo.nome }}{% endblock %}
-{% block subtitulo %}<div class="sub">Escolha até 9 canais pra essa TV mostrar em mosaico</div>{% endblock %}
+{% block subtitulo %}<div class="sub">Escolha até 4 canais pra essa TV mostrar em mosaico</div>{% endblock %}
 
 {% block content %}
 <div class="card" style="max-width:560px;">
@@ -8,7 +8,7 @@
   <div class="vazio">Essa TV ainda não tem nenhum DVR liberado -- libere em "Editar DVRs" primeiro.</div>
   {% else %}
   <form method="POST">
-    <p style="color:var(--muted); font-size:13px; margin-top:0;">Máximo 9 canais (grade 3×3) -- mais que isso pesa demais num TV box comum.</p>
+    <p style="color:var(--muted); font-size:13px; margin-top:0;">Máximo 4 canais (grade 2×2) -- TV box fraco (Fire TV Stick etc.) trava com mais que isso.</p>
     {% for dvr in dvrs %}
     <label style="margin-top:18px; display:block;">{{ dvr.nome }}</label>
     {% for i in range(1, dvr.canais + 1) %}

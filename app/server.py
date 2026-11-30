@@ -1665,7 +1665,7 @@ def tv_dispositivo_mosaico(dispositivo_id):
             dvr_id, canal = int(dvr_id_str), int(canal_str)
             if dvr_id in ids_liberados:
                 pares.append((dvr_id, canal))
-        pares = pares[:9]
+        pares = pares[:4]
         conn.execute("DELETE FROM tv_mosaico_canais WHERE dispositivo_id = ?", (dispositivo_id,))
         conn.executemany(
             "INSERT INTO tv_mosaico_canais (dispositivo_id, dvr_id, canal, ordem) VALUES (?, ?, ?, ?)",
@@ -1770,7 +1770,7 @@ def tv_api_mosaico_salvar():
     conn = get_conn()
     conn.execute("DELETE FROM tv_mosaico_canais WHERE dispositivo_id = ?", (dispositivo_id,))
     ordem = 0
-    for item in canais[:9]:  # limite de 9 (grade 3x3) -- mais que isso pesa demais num TV box comum
+    for item in canais[:4]:  # limite de 4 (grade 2x2) -- TV box fraco (Fire TV Stick etc.) trava com mais que isso
         dvr_id = int(item.get("dvrId", 0))
         canal = int(item.get("canal", 0))
         if not dvr_acessivel_tv(dispositivo_id, dvr_id):
