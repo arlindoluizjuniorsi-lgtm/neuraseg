@@ -11,7 +11,7 @@ import sys
 import threading
 import time
 import uuid
-from datetime import datetime
+from datetime import datetime, timedelta
 from functools import wraps
 from pathlib import Path
 
@@ -27,6 +27,7 @@ from crypto import cifrar, decifrar  # noqa: E402  (precisa do .env carregado an
 from dahua import DahuaClient, DahuaError, classificar_evento, escanear_rede  # noqa: E402
 from onvif_client import OnvifClient  # noqa: E402
 import mediamtx  # noqa: E402
+import onedrive  # noqa: E402
 
 DB_PATH = BASE / "data" / "neuraseg.db"
 
@@ -38,6 +39,13 @@ app.secret_key = os.environ.get("NEURASEG_SECRET_KEY") or secrets.token_hex(32)
 
 NEURASEG_USER = os.environ.get("NEURASEG_USER", "admin")
 NEURASEG_PASS = os.environ.get("NEURASEG_PASS", "")
+
+# URL pública fixa (atrás do túnel Cloudflare) -- usada só pra montar o
+# redirect_uri do OAuth do OneDrive, que precisa bater com o que está
+# cadastrado no App registration do Azure (não dá pra confiar em
+# request.host aqui: o Flask enxerga a requisição como http://127.0.0.1
+# por trás do túnel, sem ProxyFix configurado).
+NEURASEG_URL_PUBLICA = os.environ.get("NEURASEG_URL_PUBLICA", "https://neuraseg.creativeinfra.com.br")
 
 # Licenciamento -- só entra em ação se NEURASEG_LICENCA_CHAVE estiver
 # definida no .env (é assim que o instalador comercial ativa uma
@@ -203,6 +211,47 @@ def init_db():
             canal INTEGER NOT NULL,
             ordem INTEGER NOT NULL DEFAULT 0,
             PRIMARY KEY (dispositivo_id, dvr_id, canal)
+        )"""
+    )
+    # ---- backup em nuvem (por DVR, cada cliente linka a própria conta) ----
+    conn.execute(
+        """CREATE TABLE IF NOT EXISTS dvr_nuvem_config (
+            dvr_id INTEGER PRIMARY KEY,
+            provider TEXT NOT NULL DEFAULT 'onedrive',
+            ativo INTEGER NOT NULL DEFAULT 0,
+            enviar_movimento INTEGER NOT NULL DEFAULT 0,
+            enviar_pessoa INTEGER NOT NULL DEFAULT 1,
+            enviar_veiculo INTEGER NOT NULL DEFAULT 1,
+            enviar_continuo INTEGER NOT NULL DEFAULT 0,
+            duracao_clipe_segundos INTEGER NOT NULL DEFAULT 20,
+            pasta_destino TEXT NOT NULL DEFAULT 'NeuraSeg',
+            conta_email TEXT,
+            access_token_cifrado TEXT,
+            refresh_token_cifrado TEXT,
+            token_expira_em TEXT,
+            criado_em TEXT NOT NULL,
+            atualizado_em TEXT
+        )"""
+    )
+    conn.execute(
+        """CREATE TABLE IF NOT EXISTS gravacoes_nuvem (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            dvr_id INTEGER NOT NULL,
+            canal INTEGER NOT NULL,
+            evento_alarme_id INTEGER,
+            classificacao TEXT,
+            origem TEXT NOT NULL DEFAULT 'evento',
+            inicio TEXT NOT NULL,
+            fim TEXT NOT NULL,
+            nome_arquivo TEXT,
+            tamanho_bytes INTEGER,
+            hash_sha256 TEXT,
+            arquivo_remoto_id TEXT,
+            status TEXT NOT NULL DEFAULT 'pendente',
+            tentativas INTEGER NOT NULL DEFAULT 0,
+            erro TEXT,
+            criado_em TEXT NOT NULL,
+            enviado_em TEXT
         )"""
     )
     conn.commit()
@@ -505,13 +554,20 @@ def _monitorar_eventos(dvr_id: int):
         try:
             for evento in cliente.eventos_stream():
                 classificacao = classificar_evento(evento)
+                agora = datetime.now()
                 conn = get_conn()
-                conn.execute(
+                cursor = conn.execute(
                     "INSERT INTO eventos_alarme (dvr_id, codigo, acao, indice, criado_em, classificacao) VALUES (?, ?, ?, ?, ?, ?)",
-                    (dvr_id, evento.get("Code", "?"), evento.get("action"), evento.get("index"), datetime.now().isoformat(), classificacao),
+                    (dvr_id, evento.get("Code", "?"), evento.get("action"), evento.get("index"), agora.isoformat(), classificacao),
                 )
                 conn.commit()
+                evento_id = cursor.lastrowid
                 conn.close()
+                if evento.get("action") == "Start":
+                    _enfileirar_gravacao_nuvem_se_configurado(
+                        dvr_id=dvr_id, canal_bruto=evento.get("index"), codigo=evento.get("Code", ""),
+                        classificacao=classificacao, evento_alarme_id=evento_id, quando=agora,
+                    )
         except DahuaError as exc:
             log.warning("monitor de eventos do DVR %s caiu: %s -- reconectando em 15s", dvr_id, exc)
         except Exception:
@@ -535,6 +591,171 @@ def iniciar_monitoramento_eventos():
     conn.close()
     for row in dvrs:
         garantir_thread_eventos(row["id"])
+
+
+# ------------------------------------------------------------ nuvem (backup) ---
+# Cada DVR pode linkar sua própria conta de nuvem (dvr_nuvem_config). Quando
+# um evento bate com o que o cliente escolheu mandar (pessoa/veículo/
+# movimento genérico), entra uma linha em gravacoes_nuvem com status
+# 'pendente' -- quem efetivamente baixa o clipe do DVR e sobe pra nuvem é o
+# worker _loop_fila_nuvem, numa fila separada (pra não travar o monitor de
+# eventos esperando um upload terminar).
+
+_CODIGOS_MOVIMENTO_GENERICO = {"videomotion"}
+_TENTATIVAS_MAX_NUVEM = 5
+
+
+def _config_nuvem(dvr_id: int):
+    conn = get_conn()
+    cfg = conn.execute("SELECT * FROM dvr_nuvem_config WHERE dvr_id = ?", (dvr_id,)).fetchone()
+    conn.close()
+    return cfg
+
+
+def _enfileirar_gravacao_nuvem_se_configurado(dvr_id, canal_bruto, codigo, classificacao, evento_alarme_id, quando):
+    cfg = _config_nuvem(dvr_id)
+    if not cfg or not cfg["ativo"] or not cfg["refresh_token_cifrado"]:
+        return
+    if classificacao == "pessoa" and not cfg["enviar_pessoa"]:
+        return
+    if classificacao == "veiculo" and not cfg["enviar_veiculo"]:
+        return
+    if classificacao is None:
+        if (codigo or "").strip().lower() not in _CODIGOS_MOVIMENTO_GENERICO or not cfg["enviar_movimento"]:
+            return
+    try:
+        # O "index" do evento de alarme da Dahua é 0-based; o resto do
+        # NeuraSeg (RTSP, live, playback) numera canal a partir de 1.
+        canal = int(canal_bruto) + 1
+    except (TypeError, ValueError):
+        canal = 1
+    duracao = cfg["duracao_clipe_segundos"] or 20
+    fim = quando + timedelta(seconds=duracao)
+    conn = get_conn()
+    conn.execute(
+        """INSERT INTO gravacoes_nuvem (dvr_id, canal, evento_alarme_id, classificacao, origem, inicio, fim, status, criado_em)
+           VALUES (?, ?, ?, ?, 'evento', ?, ?, 'pendente', ?)""",
+        (dvr_id, canal, evento_alarme_id, classificacao, quando.isoformat(), fim.isoformat(), datetime.now().isoformat()),
+    )
+    conn.commit()
+    conn.close()
+
+
+def _access_token_nuvem(cfg) -> str:
+    """Garante um access_token válido pra conta de nuvem linkada nesse DVR,
+    renovando com o refresh_token quando o atual já tiver vencido (ou
+    perto disso) e persistindo o resultado -- assim o worker nunca precisa
+    que alguém faça login de novo."""
+    expira_em = cfg["token_expira_em"]
+    if expira_em and datetime.fromisoformat(expira_em) > datetime.now():
+        return decifrar(cfg["access_token_cifrado"])
+    refresh_token = decifrar(cfg["refresh_token_cifrado"])
+    tokens = onedrive.renovar_token(refresh_token)
+    conn = get_conn()
+    conn.execute(
+        """UPDATE dvr_nuvem_config SET access_token_cifrado = ?, refresh_token_cifrado = ?,
+           token_expira_em = ?, atualizado_em = ? WHERE dvr_id = ?""",
+        (
+            cifrar(tokens["access_token"]),
+            cifrar(tokens["refresh_token"]) if tokens["refresh_token"] else cfg["refresh_token_cifrado"],
+            tokens["expira_em"], datetime.now().isoformat(), cfg["dvr_id"],
+        ),
+    )
+    conn.commit()
+    conn.close()
+    return tokens["access_token"]
+
+
+def _baixar_clipe_mp4(dvr, canal: int, inicio: datetime, fim: datetime) -> bytes:
+    """Reconecta no DVR via RTSP de playback e remuxa pra MP4 em memória --
+    mesma técnica da rota de download manual (/gravacoes/baixar), só que
+    devolvendo os bytes em vez de fazer stream pro navegador."""
+    cliente = dvr_para_cliente(dvr)
+    duracao = (fim - inicio).total_seconds()
+    url_rtsp = cliente.url_rtsp_playback(canal, inicio, fim, subtipo=0)
+    comando = [
+        "ffmpeg", "-rtsp_transport", "tcp", "-i", url_rtsp,
+        "-t", str(int(duracao) + 2), "-c", "copy", "-f", "mp4",
+        "-movflags", "frag_keyframe+empty_moov", "-loglevel", "error", "-",
+    ]
+    resultado = subprocess.run(comando, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=int(duracao) + 60)
+    return resultado.stdout
+
+
+def _adiar_ou_falhar_gravacao_nuvem(linha, mensagem: str):
+    tentativas = linha["tentativas"] + 1
+    status = "pendente" if tentativas < _TENTATIVAS_MAX_NUVEM else "falhou"
+    conn = get_conn()
+    conn.execute(
+        "UPDATE gravacoes_nuvem SET status = ?, erro = ?, tentativas = ? WHERE id = ?",
+        (status, mensagem[:500], tentativas, linha["id"]),
+    )
+    conn.commit()
+    conn.close()
+
+
+def _enviar_gravacao_nuvem(linha):
+    conn = get_conn()
+    dvr = conn.execute("SELECT * FROM dvrs WHERE id = ?", (linha["dvr_id"],)).fetchone()
+    cfg = conn.execute("SELECT * FROM dvr_nuvem_config WHERE dvr_id = ?", (linha["dvr_id"],)).fetchone()
+    conn.close()
+    if not dvr or not cfg or not cfg["ativo"] or not cfg["refresh_token_cifrado"]:
+        _adiar_ou_falhar_gravacao_nuvem(linha, "DVR removido ou nuvem desconectada")
+        return
+    try:
+        inicio = datetime.fromisoformat(linha["inicio"])
+        fim = datetime.fromisoformat(linha["fim"])
+        conteudo = _baixar_clipe_mp4(dvr, linha["canal"], inicio, fim)
+        if not conteudo:
+            raise RuntimeError("DVR não retornou nenhum dado de vídeo pro período pedido")
+        rotulo = linha["classificacao"] or "movimento"
+        nome_arquivo = f"{dvr['nome']}_canal{linha['canal']}_{rotulo}_{inicio:%Y%m%d_%H%M%S}.mp4".replace(" ", "_")
+        access_token = _access_token_nuvem(cfg)
+        item = onedrive.enviar_arquivo(access_token, cfg["pasta_destino"], nome_arquivo, conteudo)
+        # Confere que o arquivo realmente chegou inteiro buscando ele de
+        # volta na nuvem e comparando o tamanho -- é o "envio verificado"
+        # que vai aparecer no painel.
+        conferido = onedrive.obter_item(access_token, item["id"])
+        if conferido.get("size") != len(conteudo):
+            raise RuntimeError(f"Tamanho divergente após o envio (local={len(conteudo)}, nuvem={conferido.get('size')})")
+        conn = get_conn()
+        conn.execute(
+            """UPDATE gravacoes_nuvem SET status = 'enviado', nome_arquivo = ?, tamanho_bytes = ?,
+               hash_sha256 = ?, arquivo_remoto_id = ?, enviado_em = ?, erro = NULL WHERE id = ?""",
+            (nome_arquivo, len(conteudo), hashlib.sha256(conteudo).hexdigest(), item["id"], datetime.now().isoformat(), linha["id"]),
+        )
+        conn.commit()
+        conn.close()
+        log.info("gravação %s (dvr %s, canal %s) enviada pra nuvem com sucesso", linha["id"], linha["dvr_id"], linha["canal"])
+    except Exception as exc:
+        log.warning("falha ao enviar gravação %s pra nuvem: %s", linha["id"], exc)
+        _adiar_ou_falhar_gravacao_nuvem(linha, str(exc))
+
+
+def _processar_proxima_gravacao_nuvem() -> bool:
+    conn = get_conn()
+    linha = conn.execute(
+        "SELECT * FROM gravacoes_nuvem WHERE status = 'pendente' ORDER BY id LIMIT 1"
+    ).fetchone()
+    conn.close()
+    if not linha:
+        return False
+    _enviar_gravacao_nuvem(linha)
+    return True
+
+
+def _loop_fila_nuvem():
+    while True:
+        try:
+            processou = _processar_proxima_gravacao_nuvem()
+        except Exception:
+            log.exception("erro inesperado no worker da fila de nuvem")
+            processou = False
+        time.sleep(2 if processou else 10)
+
+
+def iniciar_fila_nuvem():
+    threading.Thread(target=_loop_fila_nuvem, daemon=True, name="fila-nuvem").start()
 
 
 # ----------------------------------------------------------------- login ----
@@ -831,6 +1052,173 @@ def dvr_detalhe(dvr_id):
     if not dvr:
         return "DVR não encontrado", 404
     return render_template("dvr_detail.html", dvr=dvr, eventos=eventos)
+
+
+# -------------------------------------------------------- nuvem (backup) UI ---
+
+def _redirect_uri_onedrive() -> str:
+    return f"{NEURASEG_URL_PUBLICA}{url_for('onedrive_callback')}"
+
+
+@app.route("/dvrs/<int:dvr_id>/nuvem")
+@login_required
+def dvr_nuvem(dvr_id):
+    usuario = usuario_atual()
+    if not dvr_acessivel(usuario, dvr_id) or not papel_pode(usuario["papel"], "gravacoes"):
+        return "Acesso negado", 403
+    conn = get_conn()
+    dvr = conn.execute("SELECT * FROM dvrs WHERE id = ?", (dvr_id,)).fetchone()
+    cfg = conn.execute("SELECT * FROM dvr_nuvem_config WHERE dvr_id = ?", (dvr_id,)).fetchone()
+    conn.close()
+    if not dvr:
+        return "DVR não encontrado", 404
+    return render_template(
+        "nuvem.html", dvr=dvr, cfg=cfg, onedrive_configurado=onedrive.client_configurado(),
+    )
+
+
+@app.route("/dvrs/<int:dvr_id>/nuvem/config", methods=["POST"])
+@login_required
+def dvr_nuvem_config_salvar(dvr_id):
+    usuario = usuario_atual()
+    if usuario["papel"] != "admin" or not dvr_acessivel(usuario, dvr_id):
+        return "Acesso restrito a administradores.", 403
+    ativo = 1 if request.form.get("ativo") else 0
+    enviar_movimento = 1 if request.form.get("enviar_movimento") else 0
+    enviar_pessoa = 1 if request.form.get("enviar_pessoa") else 0
+    enviar_veiculo = 1 if request.form.get("enviar_veiculo") else 0
+    duracao = request.form.get("duracao_clipe_segundos", type=int) or 20
+    duracao = max(5, min(duracao, 120))
+    pasta = (request.form.get("pasta_destino") or "NeuraSeg").strip().strip("/") or "NeuraSeg"
+    agora = datetime.now().isoformat()
+    conn = get_conn()
+    existe = conn.execute("SELECT 1 FROM dvr_nuvem_config WHERE dvr_id = ?", (dvr_id,)).fetchone()
+    if existe:
+        conn.execute(
+            """UPDATE dvr_nuvem_config SET ativo=?, enviar_movimento=?, enviar_pessoa=?, enviar_veiculo=?,
+               duracao_clipe_segundos=?, pasta_destino=?, atualizado_em=? WHERE dvr_id=?""",
+            (ativo, enviar_movimento, enviar_pessoa, enviar_veiculo, duracao, pasta, agora, dvr_id),
+        )
+    else:
+        conn.execute(
+            """INSERT INTO dvr_nuvem_config (dvr_id, ativo, enviar_movimento, enviar_pessoa, enviar_veiculo,
+               duracao_clipe_segundos, pasta_destino, criado_em, atualizado_em)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+            (dvr_id, ativo, enviar_movimento, enviar_pessoa, enviar_veiculo, duracao, pasta, agora, agora),
+        )
+    conn.commit()
+    conn.close()
+    return redirect(url_for("dvr_nuvem", dvr_id=dvr_id))
+
+
+@app.route("/dvrs/<int:dvr_id>/nuvem/onedrive/conectar")
+@login_required
+def dvr_nuvem_onedrive_conectar(dvr_id):
+    usuario = usuario_atual()
+    if usuario["papel"] != "admin" or not dvr_acessivel(usuario, dvr_id):
+        return "Acesso restrito a administradores.", 403
+    if not onedrive.client_configurado():
+        return "OneDrive não configurado no servidor (faltam as credenciais do Azure no .env).", 503
+    estado = secrets.token_urlsafe(24)
+    session["nuvem_oauth_estado"] = estado
+    session["nuvem_oauth_dvr_id"] = dvr_id
+    return redirect(onedrive.url_autorizacao(_redirect_uri_onedrive(), estado))
+
+
+@app.route("/nuvem/onedrive/callback")
+@login_required
+def onedrive_callback():
+    erro = request.args.get("error_description") or request.args.get("error")
+    dvr_id = session.pop("nuvem_oauth_dvr_id", None)
+    estado_esperado = session.pop("nuvem_oauth_estado", None)
+    if erro:
+        return f"A Microsoft recusou a autorização: {erro}", 400
+    if not dvr_id or not estado_esperado or request.args.get("state") != estado_esperado:
+        return "Sessão de autorização inválida ou expirada -- tente conectar de novo.", 400
+    usuario = usuario_atual()
+    if not usuario or usuario["papel"] != "admin" or not dvr_acessivel(usuario, dvr_id):
+        return "Acesso negado", 403
+    try:
+        tokens = onedrive.trocar_codigo_por_token(request.args["code"], _redirect_uri_onedrive())
+        perfil = onedrive.info_usuario(tokens["access_token"])
+    except (onedrive.OneDriveError, KeyError) as exc:
+        return f"Não foi possível concluir a conexão com o OneDrive: {exc}", 502
+    agora = datetime.now().isoformat()
+    conn = get_conn()
+    existe = conn.execute("SELECT 1 FROM dvr_nuvem_config WHERE dvr_id = ?", (dvr_id,)).fetchone()
+    if existe:
+        conn.execute(
+            """UPDATE dvr_nuvem_config SET access_token_cifrado=?, refresh_token_cifrado=?, token_expira_em=?,
+               conta_email=?, atualizado_em=? WHERE dvr_id=?""",
+            (cifrar(tokens["access_token"]), cifrar(tokens["refresh_token"]), tokens["expira_em"],
+             perfil.get("email"), agora, dvr_id),
+        )
+    else:
+        conn.execute(
+            """INSERT INTO dvr_nuvem_config (dvr_id, access_token_cifrado, refresh_token_cifrado, token_expira_em,
+               conta_email, criado_em, atualizado_em) VALUES (?, ?, ?, ?, ?, ?, ?)""",
+            (dvr_id, cifrar(tokens["access_token"]), cifrar(tokens["refresh_token"]), tokens["expira_em"],
+             perfil.get("email"), agora, agora),
+        )
+    conn.commit()
+    conn.close()
+    return redirect(url_for("dvr_nuvem", dvr_id=dvr_id))
+
+
+@app.route("/dvrs/<int:dvr_id>/nuvem/onedrive/desconectar", methods=["POST"])
+@login_required
+def dvr_nuvem_onedrive_desconectar(dvr_id):
+    usuario = usuario_atual()
+    if usuario["papel"] != "admin" or not dvr_acessivel(usuario, dvr_id):
+        return "Acesso restrito a administradores.", 403
+    conn = get_conn()
+    conn.execute(
+        """UPDATE dvr_nuvem_config SET ativo=0, access_token_cifrado=NULL, refresh_token_cifrado=NULL,
+           token_expira_em=NULL, conta_email=NULL, atualizado_em=? WHERE dvr_id=?""",
+        (datetime.now().isoformat(), dvr_id),
+    )
+    conn.commit()
+    conn.close()
+    return redirect(url_for("dvr_nuvem", dvr_id=dvr_id))
+
+
+@app.route("/api/dvrs/<int:dvr_id>/nuvem/quota")
+@login_required
+def api_dvr_nuvem_quota(dvr_id):
+    usuario = usuario_atual()
+    if not dvr_acessivel(usuario, dvr_id) or not papel_pode(usuario["papel"], "gravacoes"):
+        return jsonify({"erro": "acesso negado"}), 403
+    cfg = _config_nuvem(dvr_id)
+    if not cfg or not cfg["refresh_token_cifrado"]:
+        return jsonify({"conectado": False})
+    try:
+        token = _access_token_nuvem(cfg)
+        info = onedrive.quota(token)
+    except onedrive.OneDriveError as exc:
+        return jsonify({"conectado": True, "erro": str(exc)})
+    return jsonify({"conectado": True, "conta_email": cfg["conta_email"], **info})
+
+
+@app.route("/api/dvrs/<int:dvr_id>/nuvem/gravacoes")
+@login_required
+def api_dvr_nuvem_gravacoes(dvr_id):
+    usuario = usuario_atual()
+    if not dvr_acessivel(usuario, dvr_id) or not papel_pode(usuario["papel"], "gravacoes"):
+        return jsonify({"erro": "acesso negado"}), 403
+    filtro = request.args.get("filtro", "todos")
+    sql = "SELECT * FROM gravacoes_nuvem WHERE dvr_id = ?"
+    params = [dvr_id]
+    if filtro == "pessoa":
+        sql += " AND classificacao = 'pessoa'"
+    elif filtro == "veiculo":
+        sql += " AND classificacao = 'veiculo'"
+    elif filtro == "pendentes":
+        sql += " AND status IN ('pendente', 'falhou')"
+    sql += " ORDER BY id DESC LIMIT 200"
+    conn = get_conn()
+    linhas = conn.execute(sql, params).fetchall()
+    conn.close()
+    return jsonify([dict(r) for r in linhas])
 
 
 # ------------------------------------------------------------------ api -----
@@ -1895,6 +2283,7 @@ def usuario_excluir(usuario_id):
 init_db()
 iniciar_monitoramento_eventos()
 iniciar_verificacao_licenca()
+iniciar_fila_nuvem()
 
 if __name__ == "__main__":
     app.run(host="127.0.0.1", port=8100, debug=True)

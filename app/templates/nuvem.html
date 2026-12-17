@@ -1,0 +1,146 @@
+{% extends "base.html" %}
+{% from "_icons.html" import icon %}
+{% block titulo %}Nuvem — {{ dvr.nome }}{% endblock %}
+{% block subtitulo %}<div class="sub">Backup automático dos clipes de movimento pra sua própria conta de nuvem</div>{% endblock %}
+{% block topbar_acoes %}
+  <a class="btn-secundario" href="{{ url_for('dvr_detalhe', dvr_id=dvr.id) }}">{{ icon('chevron-left', 14) }} Voltar</a>
+{% endblock %}
+
+{% block content %}
+{% if not onedrive_configurado %}
+<div class="alerta alerta-erro">O OneDrive ainda não foi configurado neste servidor (faltam as credenciais do Azure). Fale com o administrador do sistema.</div>
+{% endif %}
+
+<div class="duas-colunas">
+  <div>
+    <h3 class="titulo-secao">Conta de nuvem</h3>
+    <div class="card" id="card-conta">
+      {% if cfg and cfg.conta_email %}
+        <div class="status-linha"><span class="bolinha ok"></span><span>OneDrive conectado — {{ cfg.conta_email }}</span></div>
+        <div id="quota-info" class="quota-info">Carregando espaço livre...</div>
+        <form method="POST" action="{{ url_for('dvr_nuvem_onedrive_desconectar', dvr_id=dvr.id) }}" style="margin-top:14px;"
+              onsubmit="return confirm('Desconectar essa conta? O envio automático para de funcionar até reconectar.');">
+          <button type="submit" class="btn-secundario btn-perigo">Desconectar</button>
+        </form>
+      {% else %}
+        <p style="color:var(--text-dim); margin:0 0 14px;">Nenhuma conta de nuvem conectada ainda. Os clipes selecionados abaixo só começam a ser enviados depois de conectar.</p>
+        {% if usuario_logado.papel == 'admin' and onedrive_configurado %}
+        <a class="btn" href="{{ url_for('dvr_nuvem_onedrive_conectar', dvr_id=dvr.id) }}">{{ icon('cloud', 14) }} Conectar OneDrive</a>
+        {% endif %}
+      {% endif %}
+    </div>
+  </div>
+
+  <div>
+    <h3 class="titulo-secao">O que enviar automaticamente</h3>
+    <div class="card">
+      <form method="POST" action="{{ url_for('dvr_nuvem_config_salvar', dvr_id=dvr.id) }}">
+        <label class="linha-check"><input type="checkbox" name="ativo" {% if cfg and cfg.ativo %}checked{% endif %}> <b>Backup em nuvem ativo</b></label>
+        <div class="separador"></div>
+        <label class="linha-check"><input type="checkbox" name="enviar_pessoa" {% if not cfg or cfg.enviar_pessoa %}checked{% endif %}> Eventos classificados como <b>pessoa</b></label>
+        <label class="linha-check"><input type="checkbox" name="enviar_veiculo" {% if not cfg or cfg.enviar_veiculo %}checked{% endif %}> Eventos classificados como <b>veículo</b></label>
+        <label class="linha-check"><input type="checkbox" name="enviar_movimento" {% if cfg and cfg.enviar_movimento %}checked{% endif %}> Movimento genérico <span style="color:var(--text-dim);">(sem pessoa/veículo identificado pelo aparelho)</span></label>
+        <label class="linha-check desabilitado"><input type="checkbox" disabled> Gravação contínua (24h) <span style="color:var(--text-dim);">— em breve</span></label>
+        <div class="separador"></div>
+        <div class="campo">
+          <label>Duração do clipe enviado (segundos)</label>
+          <input type="number" name="duracao_clipe_segundos" min="5" max="120" value="{{ cfg.duracao_clipe_segundos if cfg else 20 }}" style="max-width:120px;">
+        </div>
+        <div class="campo">
+          <label>Pasta de destino no OneDrive</label>
+          <input type="text" name="pasta_destino" value="{{ cfg.pasta_destino if cfg else 'NeuraSeg/' + dvr.nome }}">
+        </div>
+        <button type="submit" class="btn" style="margin-top:6px;">Salvar</button>
+      </form>
+    </div>
+  </div>
+</div>
+
+<h3 class="titulo-secao">Clipes enviados</h3>
+<div class="card" style="padding:0 0 12px;">
+  <div class="abas-filtro">
+    <button class="aba ativa" data-filtro="todos">Todos</button>
+    <button class="aba" data-filtro="pessoa">Pessoa</button>
+    <button class="aba" data-filtro="veiculo">Veículo</button>
+    <button class="aba" data-filtro="pendentes">Pendentes</button>
+  </div>
+  <div id="lista-nuvem"><div class="vazio">Carregando...</div></div>
+</div>
+
+<style>
+  .titulo-secao { font-size: 12.5px; color: var(--text-dim); text-transform: uppercase; letter-spacing: .04em; font-weight: 600; margin: 24px 0 12px; }
+  .duas-colunas { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; align-items: start; }
+  @media (max-width: 900px) { .duas-colunas { grid-template-columns: 1fr; } }
+  .status-linha { display: flex; align-items: center; gap: 8px; font-size: 14px; }
+  .quota-info { margin-top: 10px; font-size: 13px; color: var(--text-dim); }
+  .linha-check { display: flex; align-items: center; gap: 8px; padding: 7px 0; font-size: 13.5px; cursor: pointer; }
+  .linha-check input { width: auto; }
+  .linha-check.desabilitado { opacity: .5; cursor: default; }
+  .separador { border-top: 1px solid var(--line); margin: 10px 0; }
+  .campo { margin: 10px 0; }
+  .campo label { display: block; margin-bottom: 4px; font-size: 12.5px; color: var(--text-dim); }
+  .abas-filtro { display: flex; gap: 6px; padding: 14px 16px 0; }
+  .aba { border: 1px solid var(--line); background: var(--panel2); color: var(--muted); border-radius: 30px; padding: 7px 16px; font-size: 13px; cursor: pointer; }
+  .aba.ativa { background: linear-gradient(100deg,#ff9000,#ff6900); color: #17110a; border-color: transparent; font-weight: 700; }
+</style>
+
+<script>
+var dvrId = {{ dvr.id }};
+
+function tamanhoLegivel(bytes) {
+  bytes = parseInt(bytes, 10) || 0;
+  if (bytes > 1024*1024*1024) return (bytes/1024/1024/1024).toFixed(2) + ' GB';
+  if (bytes > 1024*1024) return (bytes/1024/1024).toFixed(1) + ' MB';
+  if (bytes > 1024) return (bytes/1024).toFixed(1) + ' KB';
+  return bytes + ' B';
+}
+
+function classificacaoHtml(c) {
+  if (c === 'pessoa') return '<span class="badge badge-ok">Pessoa</span>';
+  if (c === 'veiculo') return '<span class="badge badge-warn">Veículo</span>';
+  return '<span class="badge badge-neutro">Movimento</span>';
+}
+
+function statusHtml(g) {
+  if (g.status === 'enviado') return '<span class="badge badge-ok">{{ icon("check-circle", 11) }} Envio verificado</span>';
+  if (g.status === 'falhou') return '<span class="badge badge-off" title="' + (g.erro || '') + '">Falhou</span>';
+  return '<span class="badge badge-warn">Pendente</span>';
+}
+
+function carregarLista(filtro) {
+  var el = document.getElementById('lista-nuvem');
+  el.innerHTML = '<div class="vazio">Carregando...</div>';
+  fetch('/api/dvrs/' + dvrId + '/nuvem/gravacoes?filtro=' + filtro)
+    .then(function (r) { return r.json(); })
+    .then(function (linhas) {
+      if (!linhas.length) { el.innerHTML = '<div class="vazio">Nenhum clipe nessa categoria ainda.</div>'; return; }
+      var html = '<table><tr><th>Quando</th><th>Canal</th><th>Tipo</th><th>Tamanho</th><th>Status</th></tr>';
+      linhas.forEach(function (g) {
+        html += '<tr><td>' + (g.inicio || '').slice(0,19).replace('T',' ') + '</td><td>' + g.canal + '</td>'
+              + '<td>' + classificacaoHtml(g.classificacao) + '</td><td>' + tamanhoLegivel(g.tamanho_bytes) + '</td>'
+              + '<td>' + statusHtml(g) + '</td></tr>';
+      });
+      el.innerHTML = html + '</table>';
+    });
+}
+
+document.querySelectorAll('.aba').forEach(function (btn) {
+  btn.addEventListener('click', function () {
+    document.querySelectorAll('.aba').forEach(function (b) { b.classList.remove('ativa'); });
+    btn.classList.add('ativa');
+    carregarLista(btn.dataset.filtro);
+  });
+});
+
+carregarLista('todos');
+
+{% if cfg and cfg.conta_email %}
+fetch('/api/dvrs/' + dvrId + '/nuvem/quota').then(function (r) { return r.json(); }).then(function (d) {
+  var el = document.getElementById('quota-info');
+  if (d.erro) { el.textContent = 'Não foi possível ler o espaço livre (' + d.erro + ')'; return; }
+  if (!d.total) { el.textContent = ''; return; }
+  el.textContent = tamanhoLegivel(d.livre) + ' livres de ' + tamanhoLegivel(d.total);
+});
+{% endif %}
+</script>
+{% endblock %}
