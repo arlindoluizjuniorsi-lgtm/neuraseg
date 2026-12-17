@@ -5,12 +5,13 @@
 {% block content %}
 <div class="card" style="padding:0;" id="tabela-wrap">
   <table id="tabela-eventos">
-    <tr><th>Quando</th><th>Dispositivo</th><th>Evento</th><th>Ação</th><th>Canal</th></tr>
+    <tr><th>Quando</th><th>Dispositivo</th><th>Evento</th><th>Classificação</th><th>Ação</th><th>Canal</th></tr>
     {% for ev in eventos %}
     <tr>
       <td>{{ ev.criado_em[:19].replace('T', ' ') }}</td>
       <td>{{ ev.dvr_nome }}</td>
       <td>{{ ev.codigo }}</td>
+      <td>{% if ev.classificacao == 'pessoa' %}<span class="badge badge-ok">Pessoa</span>{% elif ev.classificacao == 'veiculo' %}<span class="badge badge-warn">Veículo</span>{% else %}-{% endif %}</td>
       <td>{{ ev.acao or '-' }}</td>
       <td>{{ ev.indice or '-' }}</td>
     </tr>
@@ -31,9 +32,16 @@ function codigoLegivel(c) {
   return mapa[c] || c;
 }
 
+function classificacaoHtml(c) {
+  if (c === 'pessoa') return '<span class="badge badge-ok">Pessoa</span>';
+  if (c === 'veiculo') return '<span class="badge badge-warn">Veículo</span>';
+  return '-';
+}
+
 function linhaHtml(ev) {
   return '<tr><td>' + ev.criado_em.slice(0,19).replace('T',' ') + '</td><td>' + ev.dvr_nome + '</td>'
-       + '<td>' + codigoLegivel(ev.codigo) + '</td><td>' + (ev.acao || '-') + '</td><td>' + (ev.indice || '-') + '</td></tr>';
+       + '<td>' + codigoLegivel(ev.codigo) + '</td><td>' + classificacaoHtml(ev.classificacao) + '</td>'
+       + '<td>' + (ev.acao || '-') + '</td><td>' + (ev.indice || '-') + '</td></tr>';
 }
 
 function atualizar() {

@@ -13,6 +13,7 @@ se a resposta não for 2xx -- sem precisar o usuário nos dizer qual é.
 """
 from __future__ import annotations
 
+import json
 import time
 from datetime import datetime
 
@@ -256,21 +257,70 @@ class DahuaClient:
                 continue
             if resp.status_code >= 400:
                 raise DahuaError(f"DVR respondeu {resp.status_code} em eventManager.cgi")
-            for linha_bruta in resp.iter_lines():
-                if not linha_bruta:
-                    continue
-                linha = linha_bruta.decode("utf-8", errors="replace") if isinstance(linha_bruta, bytes) else linha_bruta
-                if not linha.startswith("Code="):
-                    continue
-                evento = {}
-                for par in linha.split(";"):
-                    if "=" in par:
-                        chave, valor = par.split("=", 1)
-                        evento[chave.strip()] = valor.strip()
-                if evento.get("Code"):
-                    yield evento
+            yield from self._ler_eventos(resp.iter_lines())
             return
         raise ultimo_erro or DahuaError("Falha desconhecida ao conectar nos eventos do DVR")
+
+    @staticmethod
+    def _ler_eventos(linhas):
+        """Interpreta o corpo multipart do eventManager.cgi.
+
+        A maioria dos eventos (VideoMotion, RecordDelete, ...) cabe numa
+        linha só: `Code=...;action=...;index=...`. Já os eventos de
+        IVS/smart motion que identificam o que apareceu (CrossLineDetection,
+        CrossRegionDetection etc.) vêm com um bloco JSON extra
+        (`;data={...}`) que CONTINUA nas linhas seguintes até as chaves
+        fecharem -- é dentro desse bloco, em `Object.ObjectType`, que o
+        aparelho informa "Human" (pessoa) ou "Vehicle"/"Motor" (veículo).
+        A versão antiga deste parser olhava só a primeira linha e descartava
+        essas continuações, então a classificação nunca chegava a ser lida
+        mesmo em aparelhos que já mandavam ela."""
+        buffer_json = None
+        saldo_chaves = 0
+        evento_pendente = None
+        for linha_bruta in linhas:
+            if not linha_bruta:
+                continue
+            linha = linha_bruta.decode("utf-8", errors="replace") if isinstance(linha_bruta, bytes) else linha_bruta
+
+            if buffer_json is not None:
+                buffer_json.append(linha)
+                saldo_chaves += linha.count("{") - linha.count("}")
+                if saldo_chaves <= 0:
+                    try:
+                        evento_pendente["data"] = json.loads("\n".join(buffer_json))
+                    except ValueError:
+                        pass
+                    yield evento_pendente
+                    buffer_json = None
+                    evento_pendente = None
+                continue
+
+            if not linha.startswith("Code="):
+                continue
+            idx_data = linha.find(";data=")
+            parte_campos = linha if idx_data == -1 else linha[:idx_data]
+            evento = {}
+            for par in parte_campos.split(";"):
+                if "=" in par:
+                    chave, valor = par.split("=", 1)
+                    evento[chave.strip()] = valor.strip()
+            if not evento.get("Code"):
+                continue
+            if idx_data == -1:
+                yield evento
+                continue
+            inicio_json = linha[idx_data + len(";data="):]
+            saldo_chaves = inicio_json.count("{") - inicio_json.count("}")
+            if saldo_chaves <= 0:
+                try:
+                    evento["data"] = json.loads(inicio_json)
+                except ValueError:
+                    pass
+                yield evento
+            else:
+                buffer_json = [inicio_json]
+                evento_pendente = evento
 
     def baixar_arquivo(self, caminho_remoto: str):
         """Baixa o arquivo de gravação original (.dav) via RPC_Loadfile.
@@ -313,6 +363,49 @@ class DahuaClient:
         texto = resp.text.strip()
         if texto and "OK" not in texto.upper() and "error" in texto.lower():
             raise DahuaError(f"DVR recusou a troca de senha: {texto}")
+
+
+# Alguns códigos de evento já dizem o tipo de objeto sem precisar olhar o
+# bloco `data` (aparelhos mais novos com "smart motion" embutido, inclusive
+# as câmeras IP genéricas baratas vendidas com "detecção de pessoa/veículo").
+_CODIGO_PARA_CLASSIFICACAO = {
+    "smartmotionhuman": "pessoa",
+    "smartmotionvehicle": "veiculo",
+}
+
+
+def classificar_evento(evento: dict) -> str | None:
+    """Decide 'pessoa', 'veiculo' ou None (sem classificação do aparelho)
+    a partir de um evento já parseado por `DahuaClient._ler_eventos`.
+
+    Olha primeiro o próprio Code (SmartMotionHuman/Vehicle); se não bater,
+    procura em data.Object.ObjectType (formato usado pelos eventos de IVS
+    como CrossLineDetection/CrossRegionDetection). Retorna None pra
+    qualquer coisa genérica (ex: VideoMotion puro) -- aí o evento continua
+    sendo registrado, só sem marcação de pessoa/veículo."""
+    codigo = (evento.get("Code") or "").strip().lower()
+    if codigo in _CODIGO_PARA_CLASSIFICACAO:
+        return _CODIGO_PARA_CLASSIFICACAO[codigo]
+
+    dados = evento.get("data")
+    if not isinstance(dados, dict):
+        return None
+    objetos = dados.get("Object")
+    if isinstance(objetos, dict):
+        objetos = [objetos]
+    if not isinstance(objetos, list):
+        return None
+    for objeto in objetos:
+        if not isinstance(objeto, dict):
+            continue
+        tipo = (objeto.get("ObjectType") or "").strip().lower()
+        if not tipo:
+            continue
+        if "human" in tipo or "person" in tipo or "face" in tipo:
+            return "pessoa"
+        if "vehicle" in tipo or "motor" in tipo or "car" in tipo or "non_motor" in tipo:
+            return "veiculo"
+    return None
 
 
 def escanear_rede(cidr: str, portas=(80, 8080), timeout: float = 1.5) -> list[dict]:

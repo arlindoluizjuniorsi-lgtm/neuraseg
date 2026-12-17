@@ -24,7 +24,7 @@ BASE = Path(__file__).resolve().parent.parent
 load_dotenv(BASE / ".env")
 
 from crypto import cifrar, decifrar  # noqa: E402  (precisa do .env carregado antes)
-from dahua import DahuaClient, DahuaError, escanear_rede  # noqa: E402
+from dahua import DahuaClient, DahuaError, classificar_evento, escanear_rede  # noqa: E402
 from onvif_client import OnvifClient  # noqa: E402
 import mediamtx  # noqa: E402
 
@@ -105,9 +105,13 @@ def init_db():
             codigo TEXT NOT NULL,
             acao TEXT,
             indice TEXT,
-            criado_em TEXT NOT NULL
+            criado_em TEXT NOT NULL,
+            classificacao TEXT
         )"""
     )
+    colunas_eventos_alarme = {r["name"] for r in conn.execute("PRAGMA table_info(eventos_alarme)")}
+    if "classificacao" not in colunas_eventos_alarme:
+        conn.execute("ALTER TABLE eventos_alarme ADD COLUMN classificacao TEXT")
     conn.execute(
         """CREATE TABLE IF NOT EXISTS api_chaves (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -500,10 +504,11 @@ def _monitorar_eventos(dvr_id: int):
         cliente = dvr_para_cliente(dvr)
         try:
             for evento in cliente.eventos_stream():
+                classificacao = classificar_evento(evento)
                 conn = get_conn()
                 conn.execute(
-                    "INSERT INTO eventos_alarme (dvr_id, codigo, acao, indice, criado_em) VALUES (?, ?, ?, ?, ?)",
-                    (dvr_id, evento.get("Code", "?"), evento.get("action"), evento.get("index"), datetime.now().isoformat()),
+                    "INSERT INTO eventos_alarme (dvr_id, codigo, acao, indice, criado_em, classificacao) VALUES (?, ?, ?, ?, ?, ?)",
+                    (dvr_id, evento.get("Code", "?"), evento.get("action"), evento.get("index"), datetime.now().isoformat(), classificacao),
                 )
                 conn.commit()
                 conn.close()
